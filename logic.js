@@ -1,0 +1,146 @@
+/* SplitCamp core logic. All money is stored as integer "cents" (amount * 100). */
+(function (root) {
+  'use strict';
+
+  const toCents = (n) => Math.round((Number(n) || 0) * 100);
+  const fromCents = (c) => c / 100;
+
+  // Parse user text like "1 500,50" / "1,500.5" / "300" into cents (or null if invalid).
+  function parseMoney(text) {
+    if (text === null || text === undefined) return null;
+    let s = String(text).trim().replace(/\s/g, '');
+    if (s === '') return null;
+    const lastDot = s.lastIndexOf('.');
+    const lastComma = s.lastIndexOf(',');
+    if (lastDot >= 0 && lastComma >= 0) {
+      // the later one is the decimal separator, the other is thousands
+      if (lastComma > lastDot) s = s.replace(/\./g, '').replace(',', '.');
+      else s = s.replace(/,/g, '');
+    } else if (lastComma >= 0) {
+      const parts = s.split(',');
+      // "1,500" => thousands, "12,5" / "12,50" => decimal
+      if (parts.length > 2 || (parts.length === 2 && parts[1].length === 3)) s = s.replace(/,/g, '');
+      else s = s.replace(',', '.');
+    }
+    if (!/^-?\d*\.?\d+$|^-?\d+\.$/.test(s)) return null;
+    const n = parseFloat(s);
+    if (!isFinite(n)) return null;
+    return Math.round(n * 100);
+  }
+
+  // Distribute `total` cents proportionally to `weights` using largest remainder, so sum is exact.
+  function allocate(total, weights) {
+    const n = weights.length;
+    const out = new Array(n).fill(0);
+    const wsum = weights.reduce((a, b) => a + b, 0);
+    if (n === 0 || wsum <= 0 || total === 0) return out;
+    const exact = weights.map((w) => (total * w) / wsum);
+    let used = 0;
+    const rema = [];
+    exact.forEach((x, i) => {
+      const f = Math.floor(x + 1e-9);
+      out[i] = f;
+      used += f;
+      rema.push({ i, r: x - f });
+    });
+    let left = total - used;
+    rema.sort((a, b) => b.r - a.r || a.i - b.i);
+    for (let k = 0; left > 0 && k < rema.length; k++, left--) out[rema[k].i] += 1;
+    return out;
+  }
+
+  /**
+   * cost: { amount (cents), split: [{pid, type:'pct'|'fix', value}] }
+   * fix value is in cents; pct value is a percentage number (e.g. 33.33).
+   * Fixed amounts are taken first; percentages apply to what remains.
+   * Returns { shares: {pid: cents}, fixedTotal, remaining, pctTotal, status, ok }
+   * status: 'ok' | 'empty' | 'over' (fixed > total) | 'pct' (percent != 100) | 'unallocated' (all fixed but != total)
+   */
+  function computeCost(cost) {
+    const amount = cost.amount || 0;
+    const split = cost.split || [];
+    const fixed = split.filter((s) => s.type === 'fix');
+    const pcts = split.filter((s) => s.type !== 'fix');
+    const fixedTotal = fixed.reduce((a, s) => a + (s.value || 0), 0);
+    const remaining = amount - fixedTotal;
+    const pctTotal = Math.round(pcts.reduce((a, s) => a + (Number(s.value) || 0), 0) * 10000) / 10000;
+    const shares = {};
+    fixed.forEach((s) => (shares[s.pid] = (shares[s.pid] || 0) + (s.value || 0)));
+
+    let status = 'ok';
+    if (split.length === 0) status = 'empty';
+    else if (remaining < 0) status = 'over';
+    else if (pcts.length > 0 && Math.abs(pctTotal - 100) > 0.005) status = 'pct';
+    else if (pcts.length === 0 && remaining !== 0) status = 'unallocated';
+
+    if (pcts.length > 0 && remaining > 0 && pctTotal > 0) {
+      const a = allocate(remaining, pcts.map((s) => Math.max(0, Number(s.value) || 0)));
+      pcts.forEach((s, i) => (shares[s.pid] = (shares[s.pid] || 0) + a[i]));
+    }
+    return { shares, fixedTotal, remaining, pctTotal, status, ok: status === 'ok' };
+  }
+
+  /** Per-person totals for an event. Done costs are ignored. Positive net = is owed money. */
+  function computeBalances(event) {
+    const rows = {};
+    (event.people || []).forEach((p) => {
+      rows[p.id] = { id: p.id, name: p.name, paid: 0, share: 0, sent: 0, received: 0, net: 0 };
+    });
+    const row = (id) => rows[id] || (rows[id] = { id, name: '?', paid: 0, share: 0, sent: 0, received: 0, net: 0 });
+    let activeTotal = 0;
+    (event.costs || []).forEach((c) => {
+      if (c.done) return;
+      activeTotal += c.amount;
+      row(c.payer).paid += c.amount;
+      const { shares } = computeCost(c);
+      Object.keys(shares).forEach((pid) => (row(pid).share += shares[pid]));
+    });
+    (event.payments || []).forEach((p) => {
+      row(p.from).sent += p.amount;
+      row(p.to).received += p.amount;
+    });
+    Object.values(rows).forEach((r) => {
+      r.net = r.paid - r.share + r.sent - r.received;
+    });
+    return { rows: Object.values(rows), activeTotal };
+  }
+
+  /** Greedy settlement: biggest debtor pays biggest creditor. At most n-1 transfers. */
+  function settle(rows) {
+    const cred = rows.filter((r) => r.net > 0).map((r) => ({ id: r.id, amt: r.net }));
+    const debt = rows.filter((r) => r.net < 0).map((r) => ({ id: r.id, amt: -r.net }));
+    const out = [];
+    while (cred.length && debt.length) {
+      cred.sort((a, b) => b.amt - a.amt);
+      debt.sort((a, b) => b.amt - a.amt);
+      const c = cred[0], d = debt[0];
+      const x = Math.min(c.amt, d.amt);
+      if (x > 0) out.push({ from: d.id, to: c.id, amount: x });
+      c.amt -= x;
+      d.amt -= x;
+      if (c.amt <= 0) cred.shift();
+      if (d.amt <= 0) debt.shift();
+    }
+    return out;
+  }
+
+  /**
+   * Re-balance percentage entries of a draft split so they total 100.
+   * Entries with manual:true keep their value; the others share the rest equally.
+   */
+  function rebalancePct(split) {
+    const pcts = split.filter((s) => s.type !== 'fix');
+    const manual = pcts.filter((s) => s.manual);
+    const auto = pcts.filter((s) => !s.manual);
+    if (auto.length === 0) return split;
+    const manualSum = manual.reduce((a, s) => a + (Number(s.value) || 0), 0);
+    const restC = Math.max(0, Math.round((100 - manualSum) * 10000)); // in 1/10000 %
+    const parts = allocate(restC, auto.map(() => 1));
+    auto.forEach((s, i) => (s.value = parts[i] / 10000));
+    return split;
+  }
+
+  const api = { toCents, fromCents, parseMoney, allocate, computeCost, computeBalances, settle, rebalancePct };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.SC = api;
+})(typeof self !== 'undefined' ? self : this);

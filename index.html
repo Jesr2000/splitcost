@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2f6f4e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>SplitCamp</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{
+  --bg:#f3f0e8; --card:#ffffff; --ink:#1f2a24; --muted:#6b756f; --line:#e4e0d4;
+  --brand:#2f6f4e; --brand-ink:#ffffff; --brand-soft:#e3efe8;
+  --pos:#23784a; --pos-soft:#e1f2e7; --neg:#c0392b; --neg-soft:#fbe7e4; --warn:#a96a00; --warn-soft:#fdf0d5;
+  --shadow:0 1px 2px rgba(0,0,0,.06),0 4px 14px rgba(0,0,0,.06);
+  --nav-h:62px;
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#141a17; --card:#1e2622; --ink:#eaf0ec; --muted:#93a099; --line:#2c3732;
+    --brand:#4a9a72; --brand-ink:#0d1712; --brand-soft:#223a2e; --pos:#5fc489; --pos-soft:#1d3528; --neg:#ef7d6e; --neg-soft:#3b2220; --warn:#e8b04a; --warn-soft:#3a2f17;
+    --shadow:0 1px 2px rgba(0,0,0,.4)}
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overscroll-behavior-y:contain}
+#app{display:flex;flex-direction:column;height:100dvh;max-width:640px;margin:0 auto;position:relative;background:var(--bg)}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0}
+input,select{font:inherit;color:var(--ink);font-size:16px}
+.header{display:flex;align-items:center;gap:6px;padding:calc(env(safe-area-inset-top) + 10px) 8px 10px 12px;background:var(--brand);color:var(--brand-ink);flex:none}
+.header h1{flex:1;font-size:20px;margin:0 0 0 4px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.header .sub{font-size:12px;opacity:.85;font-weight:400;display:block}
+.hbtn{width:42px;height:42px;border-radius:50%;display:grid;place-items:center}
+.hbtn:active{background:rgba(255,255,255,.2)}
+.content{flex:1;overflow-y:auto;padding:14px 14px calc(var(--nav-h) + 90px + env(safe-area-inset-bottom))}
+.content.noNav{padding-bottom:calc(110px + env(safe-area-inset-bottom))}
+.card{background:var(--card);border-radius:16px;box-shadow:var(--shadow);padding:14px;margin-bottom:10px}
+.tap{display:block;width:100%;text-align:left}
+.tap:active{filter:brightness(.97)}
+.row{display:flex;align-items:center;gap:10px}
+.grow{flex:1;min-width:0}
+.title{font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.small{font-size:13px;color:var(--muted)}
+.big{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}
+.pos{color:var(--pos)} .neg{color:var(--neg)} .muted{color:var(--muted)}
+.pill{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--brand-soft);color:var(--brand)}
+.pill.warn{background:var(--warn-soft);color:var(--warn)} .pill.pos{background:var(--pos-soft);color:var(--pos)} .pill.neg{background:var(--neg-soft);color:var(--neg)}
+.avatar{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-weight:700;color:#fff;flex:none;font-size:15px}
+.section{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:16px 4px 8px;font-weight:700}
+.fab{position:absolute;right:16px;bottom:calc(var(--nav-h) + 16px + env(safe-area-inset-bottom));background:var(--brand);color:var(--brand-ink);border-radius:18px;height:56px;padding:0 20px;display:flex;align-items:center;gap:8px;font-weight:700;box-shadow:0 6px 18px rgba(0,0,0,.3);z-index:5}
+.fab.noNav{bottom:calc(18px + env(safe-area-inset-bottom))}
+.nav{position:absolute;left:0;right:0;bottom:0;height:calc(var(--nav-h) + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);background:var(--card);border-top:1px solid var(--line);display:flex;z-index:6}
+.nav button{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:12px;color:var(--muted);font-weight:600}
+.nav button.act{color:var(--brand)}
+.nav svg{width:24px;height:24px}
+.seg{display:inline-flex;background:var(--bg);border-radius:10px;padding:3px;border:1px solid var(--line)}
+.seg button{padding:6px 14px;border-radius:8px;font-weight:650;font-size:14px;color:var(--muted)}
+.seg button.act{background:var(--card);color:var(--brand);box-shadow:var(--shadow)}
+.segwide{display:flex;margin-bottom:12px}.segwide button{flex:1;padding:9px}
+.field{display:block;margin-bottom:12px}
+.field>span{display:block;font-size:13px;color:var(--muted);margin:0 2px 4px;font-weight:600}
+.inp{width:100%;padding:12px 12px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);outline:none}
+.inp:focus{border-color:var(--brand)}
+.btn{background:var(--brand);color:var(--brand-ink);padding:12px 18px;border-radius:12px;font-weight:700}
+.btn.ghost{background:var(--brand-soft);color:var(--brand)}
+.btn.danger{background:var(--neg-soft);color:var(--neg)}
+.btn[disabled]{opacity:.4;pointer-events:none}
+.addrow{display:flex;gap:8px;margin-bottom:12px}
+.icon-btn{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:var(--muted)}
+.icon-btn:active{background:var(--bg)}
+.check{width:26px;height:26px;border-radius:8px;border:2px solid var(--line);display:grid;place-items:center;flex:none;color:#fff}
+.check.on{background:var(--brand);border-color:var(--brand)}
+.check svg{width:16px;height:16px}
+.done{opacity:.55}.done .title{text-decoration:line-through}
+.srow{padding:10px 0;border-top:1px solid var(--line)}
+.srow:first-child{border-top:0}
+.srow.off .sname{color:var(--muted)}
+.srow .l1{display:flex;align-items:center;gap:10px}
+.srow .l2{display:flex;align-items:center;gap:10px;margin:8px 0 0 36px}
+.sval{width:110px;padding:8px 10px;border-radius:10px;border:1.5px solid var(--line);background:var(--card);text-align:right;outline:none}
+.sval:focus{border-color:var(--brand)}
+.samt{font-weight:650;font-variant-numeric:tabular-nums}
+.sum{background:var(--brand-soft);border-radius:14px;padding:12px 14px;margin-top:10px}
+.sum .r{display:flex;justify-content:space-between;font-size:14px;padding:2px 0;font-variant-numeric:tabular-nums}
+.msg{margin-top:8px;font-weight:650;font-size:14px}
+.footer{position:absolute;left:0;right:0;bottom:0;padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line);display:flex;gap:10px;z-index:6}
+.footer .btn{flex:1}
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center;z-index:50;animation:fade .15s}
+.sheet{width:100%;max-width:640px;background:var(--card);border-radius:22px 22px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));animation:up .18s}
+.sheet h3{margin:0 0 6px;font-size:18px}.sheet p{margin:0 0 14px;color:var(--muted)}
+.sheet .acts{display:flex;gap:10px;margin-top:14px}.sheet .acts .btn{flex:1}
+.sheet .item{display:flex;gap:12px;align-items:center;width:100%;text-align:left;padding:14px 6px;border-top:1px solid var(--line);font-weight:600}
+.sheet .item:first-of-type{border-top:0}
+@keyframes up{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}@keyframes fade{from{opacity:0}to{opacity:1}}
+.toast{position:fixed;left:50%;bottom:calc(var(--nav-h) + 90px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:12px;z-index:60;max-width:88%;text-align:center;font-size:14px;box-shadow:0 6px 18px rgba(0,0,0,.3)}
+.empty{text-align:center;color:var(--muted);padding:40px 20px}
+.empty .emoji{font-size:44px;margin-bottom:6px}
+.banner{background:var(--warn-soft);color:var(--warn);padding:10px 12px;border-radius:12px;font-size:14px;font-weight:600;margin-bottom:10px}
+.install{background:var(--brand-soft);color:var(--brand);padding:12px;border-radius:14px;margin-bottom:10px;display:flex;gap:10px;align-items:center;font-weight:600}
+.arrow{color:var(--muted);margin:0 4px}
+svg{display:block}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="logic.js"></script>
+<script>
+'use strict';
+const SC_ = window.SC;
+const { parseMoney, computeCost, computeBalances, settle, rebalancePct } = SC_;
+
+/* ---------- storage ---------- */
+const KEY = 'splitcamp.v1';
+let db = { events: [] };
+try { const raw = localStorage.getItem(KEY); if (raw) db = JSON.parse(raw); if (!db.events) db.events = []; } catch (e) { db = { events: [] }; }
+function save() { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { toast('Could not save – storage full?'); } }
+try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
+const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
+const getEvent = (id) => db.events.find((e) => e.id === id);
+
+/* ---------- helpers ---------- */
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  let value;
+  for (const k in attrs || {}) {
+    const v = attrs[k];
+    if (v === null || v === undefined || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k.startsWith('on')) el[k] = v;
+    else if (k === 'value') value = v;
+    else if (k === 'checked' || k === 'disabled') el[k] = !!v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  (function add(list) {
+    for (const k of list) {
+      if (k === null || k === undefined || k === false) continue;
+      if (Array.isArray(k)) add(k);
+      else el.append(k.nodeType ? k : document.createTextNode(String(k)));
+    }
+  })(kids);
+  if (value !== undefined) el.value = value;
+  return el;
+}
+const ICONS = {
+  back: '<path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+  plus: '<path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>',
+  dots: '<circle cx="12" cy="5" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="19" r="2" fill="currentColor"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>',
+  people: '<circle cx="9" cy="8" r="3.4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M2.8 20c.4-3.6 3-5.6 6.2-5.6s5.8 2 6.2 5.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M16 5a3.2 3.2 0 010 6M18.4 14.8c1.7.8 2.8 2.4 3 4.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  cost: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M9 8h6M9 12h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  dist: '<path d="M12 3v18M12 3a9 9 0 019 9h-9M12 21a9 9 0 01-9-9h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>',
+  pay: '<rect x="3" y="6" width="18" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="2.6" fill="none" stroke="currentColor" stroke-width="2"/>',
+  share: '<path d="M12 3v12M7.5 7.5L12 3l4.5 4.5M5 12v8h14v-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
+};
+function icon(name, size) {
+  const s = h('span', { style: 'display:inline-grid' });
+  s.innerHTML = '<svg viewBox="0 0 24 24" width="' + (size || 24) + '" height="' + (size || 24) + '">' + ICONS[name] + '</svg>';
+  return s;
+}
+function fmt(c) {
+  const neg = c < 0; c = Math.abs(c);
+  const whole = Math.floor(c / 100), frac = c % 100;
+  let s = whole.toLocaleString('en-US');
+  if (frac) s += '.' + String(frac).padStart(2, '0');
+  return (neg ? '-' : '') + s;
+}
+const fmtPct = (v) => String(Math.round((Number(v) || 0) * 100) / 100);
+const COLORS = ['#2f6f4e', '#c2572b', '#3b6ea8', '#8a4fa0', '#b08a1d', '#2a8c8c', '#c0392b', '#5a6b2c', '#7a5a45', '#3d5a80'];
+function avatar(name) {
+  let n = 0; for (const ch of name) n = (n * 31 + ch.charCodeAt(0)) >>> 0;
+  return h('div', { class: 'avatar', style: 'background:' + COLORS[n % COLORS.length] }, (name.trim()[0] || '?').toUpperCase());
+}
+const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const pname = (ev, id) => { const p = ev.people.find((x) => x.id === id); return p ? p.name : 'Unknown'; };
+
+let toastEl = null, toastT = 0;
+function toast(msg) {
+  if (toastEl) toastEl.remove();
+  toastEl = h('div', { class: 'toast' }, msg);
+  document.body.append(toastEl);
+  clearTimeout(toastT); toastT = setTimeout(() => toastEl && toastEl.remove(), 2600);
+}
+
+/* ---------- dialogs ---------- */
+function openSheet(build) {
+  return new Promise((resolve) => {
+    const close = (v) => { ov.remove(); resolve(v); };
+    const sheet = h('div', { class: 'sheet' });
+    const ov = h('div', { class: 'overlay', onclick: (e) => { if (e.target === ov) close(undefined); } }, sheet);
+    build(sheet, close);
+    document.body.append(ov);
+    const i = sheet.querySelector('input'); if (i) setTimeout(() => { i.focus(); i.select && i.select(); }, 60);
+  });
+}
+const confirmBox = (title, message, ok, danger) => openSheet((s, close) => s.append(
+  h('h3', {}, title), message ? h('p', {}, message) : null,
+  h('div', { class: 'acts' }, h('button', { class: 'btn ghost', onclick: () => close(false) }, 'Cancel'),
+    h('button', { class: 'btn' + (danger ? ' danger' : ''), onclick: () => close(true) }, ok || 'OK'))));
+const promptBox = (title, value, ok, placeholder) => openSheet((s, close) => {
+  const inp = h('input', { class: 'inp', value: value || '', placeholder: placeholder || '', maxlength: 60, onkeydown: (e) => { if (e.key === 'Enter') close(inp.value.trim() || undefined); } });
+  s.append(h('h3', {}, title), inp, h('div', { class: 'acts' }, h('button', { class: 'btn ghost', onclick: () => close(undefined) }, 'Cancel'),
+    h('button', { class: 'btn', onclick: () => close(inp.value.trim() || undefined) }, ok || 'Save')));
+});
+const actionSheet = (items) => openSheet((s, close) => items.forEach((it) =>
+  s.append(h('button', { class: 'item' + (it.danger ? ' neg' : ''), onclick: () => close(it.id) }, it.icon ? icon(it.icon, 22) : null, it.label))));
+
+/* ---------- routing ---------- */
+function parseRoute() {
+  const parts = (location.hash || '#/').replace(/^#\/?/, '').split('/').filter(Boolean);
+  if (parts[0] === 'e' && parts[1]) return { name: 'event', id: parts[1], tab: parts[2] || 'costs', sub: parts[3] };
+  return { name: 'home' };
+}
+function push(hash) { history.pushState({ app: 1 }, '', hash); render(); }
+function replace(hash) { history.replaceState(history.state, '', hash); render(); }
+function back(fallback) { if (history.state && history.state.app) history.back(); else replace(fallback); }
+window.addEventListener('popstate', () => render());
+
+/* ---------- view state ---------- */
+let distSub = 'overall';
+let draft = null;      // cost form
+let payDraft = null;   // payment form
+let payPrefill = null;
+let deferredInstall = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredInstall = e; if (parseRoute().name === 'home') render(); });
+const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+
+/* ---------- render ---------- */
+const app = document.getElementById('app');
+let lastKey = '';
+function render() {
+  const r = parseRoute();
+  const key = JSON.stringify(r) + distSub;
+  const prev = app.querySelector('.content');
+  const st = prev && key === lastKey ? prev.scrollTop : 0;
+  lastKey = key;
+  app.replaceChildren();
+  try {
+    if (r.name === 'home') renderHome();
+    else {
+      const ev = getEvent(r.id);
+      if (!ev) { replace('#/'); return; }
+      if (r.tab === 'costs' && r.sub) renderCostForm(ev, r.sub);
+      else if (r.tab === 'pay' && r.sub) renderPayForm(ev, r.sub);
+      else renderEvent(ev, r.tab);
+    }
+  } catch (err) { app.append(h('div', { class: 'content' }, h('div', { class: 'card' }, 'Something went wrong: ' + err.message))); console.error(err); }
+  const c = app.querySelector('.content'); if (c && st) c.scrollTop = st;
+}
+
+function header(title, opts) {
+  opts = opts || {};
+  return h('div', { class: 'header' },
+    opts.back ? h('button', { class: 'hbtn', onclick: opts.back, 'aria-label': 'Back' }, icon('back')) : null,
+    h('h1', { onclick: opts.titleClick }, title, opts.sub ? h('span', { class: 'sub' }, opts.sub) : null),
+    opts.actions || null);
+}
+
+/* ---------- HOME ---------- */
+function renderHome() {
+  const menu = h('button', { class: 'hbtn', 'aria-label': 'Menu', onclick: homeMenu }, icon('dots'));
+  app.append(header('SplitCamp', { actions: menu }));
+  const c = h('div', { class: 'content noNav' });
+  if (deferredInstall && !isStandalone())
+    c.append(h('div', { class: 'install' }, h('div', { class: 'grow' }, 'Install SplitCamp on your phone to use it offline.'),
+      h('button', { class: 'btn', onclick: async () => { deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; render(); } }, 'Install')));
+  const evs = db.events.slice().sort((a, b) => b.created - a.created);
+  if (!evs.length) c.append(h('div', { class: 'empty' }, h('div', { class: 'emoji' }, '🏕️'), h('div', { class: 'title', style: 'font-size:18px;white-space:normal' }, 'No events yet'),
+    h('div', {}, 'Create an event for a trip, a birthday, a barbecue – anything where you share costs.')));
+  evs.forEach((ev) => {
+    const b = computeBalances(ev);
+    const pending = b.rows.reduce((a, r) => a + Math.max(0, r.net), 0);
+    const active = ev.costs.filter((x) => !x.done).length;
+    c.append(h('div', { class: 'card', style: 'padding:0' }, h('div', { class: 'row' },
+      h('button', { class: 'tap grow', style: 'padding:14px', onclick: () => push('#/e/' + ev.id + '/' + (ev.people.length ? 'costs' : 'people')) },
+        h('div', { class: 'title', style: 'font-size:17px' }, ev.name),
+        h('div', { class: 'small' }, ev.people.length + ' people · ' + active + ' active cost' + (active === 1 ? '' : 's') + ' · total ' + fmt(b.activeTotal)),
+        h('div', { style: 'margin-top:6px' }, !ev.costs.length ? h('span', { class: 'pill' }, 'No costs yet') :
+          pending > 0 ? h('span', { class: 'pill warn' }, fmt(pending) + ' left to settle') : h('span', { class: 'pill pos' }, 'All settled'))),
+      h('button', { class: 'icon-btn', style: 'margin-right:6px', 'aria-label': 'Event options', onclick: () => eventMenu(ev, false) }, icon('dots', 22)))));
+  });
+  app.append(c, h('button', { class: 'fab noNav', onclick: newEvent }, icon('plus'), 'New event'));
+}
+async function newEvent() {
+  const name = await promptBox('New event', '', 'Create', 'e.g. Camping 22/07');
+  if (!name) return;
+  const ev = { id: uid(), name, created: Date.now(), people: [], costs: [], payments: [], lastPayer: null };
+  db.events.push(ev); save();
+  push('#/e/' + ev.id + '/people');
+  toast('Now add the people taking part');
+}
+async function eventMenu(ev, inside) {
+  const a = await actionSheet([{ id: 'rename', label: 'Rename event', icon: 'edit' }, { id: 'delete', label: 'Delete event', icon: 'trash', danger: true }]);
+  if (a === 'rename') { const n = await promptBox('Rename event', ev.name); if (n) { ev.name = n; save(); render(); } }
+  if (a === 'delete') {
+    if (await confirmBox('Delete "' + ev.name + '"?', 'All its people, costs and payments will be deleted. This cannot be undone.', 'Delete', true)) {
+      db.events = db.events.filter((x) => x.id !== ev.id); save();
+      if (inside) replace('#/'); else render();
+    }
+  }
+}
+async function homeMenu() {
+  const a = await actionSheet([{ id: 'export', label: 'Export backup', icon: 'share' }, { id: 'import', label: 'Import backup', icon: 'plus' }]);
+  if (a === 'export') {
+    const blob = new Blob([JSON.stringify(db, null, 1)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = h('a', { href: url, download: 'splitcamp-backup-' + today() + '.json' }); document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+  if (a === 'import') {
+    const inp = h('input', { type: 'file', accept: '.json,application/json', style: 'display:none' });
+    inp.onchange = async () => {
+      try {
+        const data = JSON.parse(await inp.files[0].text());
+        if (!data || !Array.isArray(data.events)) throw new Error('bad');
+        if (!(await confirmBox('Import ' + data.events.length + ' event(s)?', 'Events with the same id are replaced, others are added.', 'Import'))) return;
+        data.events.forEach((e) => { const i = db.events.findIndex((x) => x.id === e.id); if (i >= 0) db.events[i] = e; else db.events.push(e); });
+        save(); render(); toast('Backup imported');
+      } catch (e) { toast('That file is not a SplitCamp backup'); }
+    };
+    document.body.append(inp); inp.click(); setTimeout(() => inp.remove(), 60000);
+  }
+}
+
+/* ---------- EVENT ---------- */
+function renderEvent(ev, tab) {
+  if (!['people', 'costs', 'dist', 'pay'].includes(tab)) tab = 'costs';
+  app.append(header(ev.name, { back: () => back('#/'), titleClick: () => eventMenu(ev, true),
+    actions: h('button', { class: 'hbtn', 'aria-label': 'Event options', onclick: () => eventMenu(ev, true) }, icon('dots')) }));
+  const c = h('div', { class: 'content' });
+  app.append(c);
+  if (tab === 'people') peopleTab(ev, c);
+  if (tab === 'costs') costsTab(ev, c);
+  if (tab === 'dist') distTab(ev, c);
+  if (tab === 'pay') payTab(ev, c);
+  const T = (id, label, ic) => h('button', { class: tab === id ? 'act' : '', onclick: () => replace('#/e/' + ev.id + '/' + id) }, icon(ic), label);
+  app.append(h('div', { class: 'nav' }, T('people', 'People', 'people'), T('costs', 'Costs', 'cost'), T('dist', 'Distribution', 'dist'), T('pay', 'Payments', 'pay')));
+}
+
+/* people */
+function addPerson(ev, name) {
+  name = (name || '').trim();
+  if (!name) return null;
+  if (ev.people.some((p) => p.name.toLowerCase() === name.toLowerCase())) { toast(name + ' is already in this event'); return null; }
+  const p = { id: uid(), name }; ev.people.push(p); save(); return p;
+}
+function peopleTab(ev, c) {
+  const inp = h('input', { class: 'inp', placeholder: 'Add a person', maxlength: 40, enterkeyhint: 'done' });
+  const add = () => { if (addPerson(ev, inp.value)) { render(); setTimeout(() => { const i = document.querySelector('.content .inp'); i && i.focus(); }, 30); } };
+  inp.onkeydown = (e) => { if (e.key === 'Enter') add(); };
+  c.append(h('div', { class: 'addrow' }, inp, h('button', { class: 'btn', onclick: add }, 'Add')));
+  if (!ev.people.length) c.append(h('div', { class: 'empty' }, h('div', { class: 'emoji' }, '👥'), 'Add the people sharing costs in this event.'));
+  const bal = {}; computeBalances(ev).rows.forEach((r) => (bal[r.id] = r));
+  ev.people.forEach((p) => c.append(h('div', { class: 'card row' }, avatar(p.name), h('div', { class: 'grow' }, h('div', { class: 'title' }, p.name),
+    h('div', { class: 'small' }, 'Paid ' + fmt(bal[p.id].paid) + ' · share ' + fmt(bal[p.id].share))),
+    h('button', { class: 'icon-btn', 'aria-label': 'Remove ' + p.name, onclick: () => removePerson(ev, p) }, icon('trash', 22)))));
+}
+async function removePerson(ev, p) {
+  const paid = ev.costs.filter((x) => x.payer === p.id).length;
+  const pays = ev.payments.filter((x) => x.from === p.id || x.to === p.id).length;
+  if (paid || pays) {
+    toast(p.name + ' ' + (paid ? 'paid ' + paid + ' cost' + (paid > 1 ? 's' : '') : '') + (paid && pays ? ' and ' : '') + (pays ? 'is in ' + pays + ' payment' + (pays > 1 ? 's' : '') : '') + '. Delete or change those first.');
+    return;
+  }
+  const inSplit = ev.costs.filter((x) => x.split.some((s) => s.pid === p.id));
+  const msg = inSplit.length ? 'They will be removed from ' + inSplit.length + ' cost split' + (inSplit.length > 1 ? 's' : '') + ' and percentages re-balanced.' : '';
+  if (!(await confirmBox('Remove ' + p.name + '?', msg, 'Remove', true))) return;
+  inSplit.forEach((x) => { x.split = x.split.filter((s) => s.pid !== p.id); rebalancePct(x.split); });
+  ev.people = ev.people.filter((x) => x.id !== p.id); save(); render();
+}
+
+/* costs */
+function costsTab(ev, c) {
+  const active = ev.costs.filter((x) => !x.done).sort((a, b) => b.created - a.created);
+  const done = ev.costs.filter((x) => x.done).sort((a, b) => b.created - a.created);
+  const total = active.reduce((a, x) => a + x.amount, 0);
+  c.append(h('div', { class: 'card row', style: 'background:var(--brand);color:var(--brand-ink)' }, h('div', { class: 'grow' }, h('div', { style: 'opacity:.85;font-size:13px' }, 'Active costs'), h('div', { class: 'big', style: 'font-size:26px' }, fmt(total))),
+    h('div', { style: 'text-align:right;opacity:.9;font-size:13px' }, active.length + ' counted', h('br'), done.length + ' done')));
+  if (!ev.people.length) c.append(h('div', { class: 'banner' }, 'Add people first (People tab) – or add them quickly while creating a cost.'));
+  if (!ev.costs.length) c.append(h('div', { class: 'empty' }, h('div', { class: 'emoji' }, '🧾'), 'No costs yet. Tap “Add cost” when someone pays for something.'));
+  const card = (x) => {
+    const r = computeCost(x);
+    const nFix = x.split.filter((s) => s.type === 'fix').length;
+    return h('div', { class: 'card row' + (x.done ? ' done' : ''), style: 'padding:12px 12px' },
+      h('button', { class: 'check' + (x.done ? ' on' : ''), 'aria-label': x.done ? 'Mark as not done' : 'Mark as done', onclick: () => { x.done = !x.done; save(); render(); toast(x.done ? 'Marked done – no longer counted' : 'Counted again'); } }, x.done ? icon('check', 16) : null),
+      h('button', { class: 'tap grow', onclick: () => push('#/e/' + ev.id + '/costs/' + x.id) },
+        h('div', { class: 'title' }, x.name),
+        h('div', { class: 'small' }, pname(ev, x.payer) + ' paid · split ' + x.split.length + ' way' + (x.split.length === 1 ? '' : 's') + (nFix ? ' (' + nFix + ' fixed)' : '')),
+        r.ok ? null : h('span', { class: 'pill warn' }, 'Split needs fixing')),
+      h('div', { class: 'big' }, fmt(x.amount)));
+  };
+  active.forEach((x) => c.append(card(x)));
+  if (done.length) { c.append(h('div', { class: 'section' }, 'Done (not counted)')); done.forEach((x) => c.append(card(x))); }
+  app.append(h('button', { class: 'fab', onclick: () => push('#/e/' + ev.id + '/costs/new') }, icon('plus'), 'Add cost'));
+}
+
+/* ---------- COST FORM ---------- */
+function startDraft(ev, cid) {
+  const key = ev.id + '/' + cid;
+  if (draft && draft.key === key) return true;
+  if (cid === 'new') {
+    const payer = ev.people.find((p) => p.id === ev.lastPayer) ? ev.lastPayer : (ev.people[0] ? ev.people[0].id : '');
+    draft = { key, id: null, name: '', amountText: '', payer, done: false, split: ev.people.map((p) => ({ pid: p.id, type: 'pct', value: 0, manual: false, text: '' })) };
+    rebalancePct(draft.split);
+  } else {
+    const c = ev.costs.find((x) => x.id === cid);
+    if (!c) return false;
+    draft = { key, id: c.id, name: c.name, amountText: c.amount ? String(c.amount / 100) : '', payer: c.payer, done: !!c.done, created: c.created,
+      split: c.split.map((s) => ({ pid: s.pid, type: s.type, value: s.value, manual: !!s.manual, text: s.type === 'fix' ? String(s.value / 100) : s.manual ? String(s.value) : '' })) };
+  }
+  return true;
+}
+const draftCost = () => ({ amount: parseMoney(draft.amountText) || 0, split: draft.split.map((s) => ({ pid: s.pid, type: s.type, value: s.value })) });
+
+function renderCostForm(ev, cid) {
+  if (!startDraft(ev, cid)) { replace('#/e/' + ev.id + '/costs'); return; }
+  const leave = () => { draft = null; back('#/e/' + ev.id + '/costs'); };
+  app.append(header(draft.id ? 'Edit cost' : 'Add cost', { back: leave }));
+  const c = h('div', { class: 'content noNav' });
+  c.append(
+    h('label', { class: 'field' }, h('span', {}, 'What was it for?'), h('input', { class: 'inp', placeholder: 'e.g. Groceries', value: draft.name, maxlength: 60, oninput: (e) => (draft.name = e.target.value) })),
+    h('label', { class: 'field' }, h('span', {}, 'Amount'), h('input', { class: 'inp', id: 'f-amount', inputmode: 'decimal', placeholder: '0', value: draft.amountText, oninput: (e) => { draft.amountText = e.target.value; refresh(ev); } })),
+    h('label', { class: 'field' }, h('span', {}, 'Paid by'), h('select', { class: 'inp', id: 'f-payer', onchange: (e) => (draft.payer = e.target.value) },
+      ev.people.length ? ev.people.map((p) => h('option', { value: p.id }, p.name)) : h('option', { value: '' }, 'Add a person below'))));
+  c.querySelector('#f-payer').value = draft.payer;
+
+  const allOn = ev.people.length > 0 && draft.split.length === ev.people.length;
+  const quick = h('input', { class: 'inp', placeholder: 'Quick add a person', maxlength: 40, enterkeyhint: 'done', onkeydown: (e) => { if (e.key === 'Enter') doQuick(); } });
+  const doQuick = () => {
+    const p = addPerson(ev, quick.value); if (!p) return;
+    draft.split.push({ pid: p.id, type: 'pct', value: 0, manual: false, text: '' });
+    draft.split.forEach((s) => { if (s.type !== 'fix') s.manual = false; });
+    if (!draft.payer) draft.payer = p.id;
+    rebalancePct(draft.split); render();
+  };
+  c.append(h('div', { class: 'card' },
+    h('div', { class: 'row', style: 'margin-bottom:8px' }, h('div', { class: 'grow title' }, 'Split between'),
+      h('button', { class: 'btn ghost', style: 'padding:8px 12px;font-size:14px', onclick: () => toggleAll(ev, allOn) }, allOn ? 'Unselect all' : 'Select all')),
+    h('div', { class: 'small', style: 'margin-bottom:6px' }, 'Fixed amounts are taken first. Percentages share what is left.'),
+    ev.people.map((p) => splitRow(ev, p)),
+    h('div', { class: 'addrow', style: 'margin:12px 0 0' }, quick, h('button', { class: 'btn ghost', onclick: doQuick }, 'Add')),
+    h('div', { class: 'sum', id: 'sumbox' }),
+    h('div', { style: 'margin-top:10px' }, h('button', { class: 'btn ghost', style: 'padding:8px 12px;font-size:14px', onclick: () => resetSplit(ev) }, 'Reset: everyone equal'))));
+
+  if (draft.id) c.append(
+    h('button', { class: 'card row tap', onclick: () => { draft.done = !draft.done; render(); } }, h('div', { class: 'check' + (draft.done ? ' on' : '') }, draft.done ? icon('check', 16) : null),
+      h('div', { class: 'grow' }, h('div', { class: 'title' }, 'Mark as done'), h('div', { class: 'small' }, 'Done costs are ignored in the distribution'))),
+    h('button', { class: 'btn danger', style: 'width:100%', onclick: async () => {
+      if (await confirmBox('Delete this cost?', 'This cannot be undone.', 'Delete', true)) { ev.costs = ev.costs.filter((x) => x.id !== draft.id); save(); leave(); }
+    } }, 'Delete cost'));
+
+  app.append(c, h('div', { class: 'footer' }, h('button', { class: 'btn ghost', onclick: leave }, 'Cancel'), h('button', { class: 'btn', id: 'f-save', onclick: () => saveCost(ev, leave) }, draft.id ? 'Save changes' : 'Save cost')));
+  refresh(ev);
+}
+function splitRow(ev, p) {
+  const s = draft.split.find((x) => x.pid === p.id);
+  const on = !!s;
+  return h('div', { class: 'srow' + (on ? '' : ' off') },
+    h('div', { class: 'l1' },
+      h('button', { class: 'check' + (on ? ' on' : ''), 'aria-label': 'Include ' + p.name, onclick: () => toggleInclude(ev, p.id) }, on ? icon('check', 16) : null),
+      h('div', { class: 'grow title sname' }, p.name),
+      on ? h('div', { class: 'samt', id: 'amt-' + p.id }, '') : null),
+    on ? h('div', { class: 'l2' },
+      h('div', { class: 'seg' }, h('button', { class: s.type === 'pct' ? 'act' : '', onclick: () => setType(ev, p.id, 'pct') }, '%'), h('button', { class: s.type === 'fix' ? 'act' : '', onclick: () => setType(ev, p.id, 'fix') }, 'Fixed')),
+      h('div', { class: 'grow' }),
+      h('input', { class: 'sval', id: 'in-' + p.id, inputmode: 'decimal', placeholder: s.type === 'fix' ? 'Amount' : '%', value: s.type === 'fix' ? s.text : s.manual ? s.text : fmtPct(s.value), oninput: (e) => onVal(ev, p.id, e.target.value) }),
+      h('span', { class: 'small', style: 'width:14px' }, s.type === 'pct' ? '%' : '')) : null);
+}
+function toggleAll(ev, allOn) {
+  if (allOn) draft.split = [];
+  else ev.people.forEach((p) => { if (!draft.split.some((s) => s.pid === p.id)) draft.split.push({ pid: p.id, type: 'pct', value: 0, manual: false, text: '' }); });
+  draft.split.forEach((s) => { if (s.type !== 'fix') s.manual = false; });
+  rebalancePct(draft.split); render();
+}
+function toggleInclude(ev, pid) {
+  if (draft.split.some((s) => s.pid === pid)) draft.split = draft.split.filter((s) => s.pid !== pid);
+  else draft.split.push({ pid, type: 'pct', value: 0, manual: false, text: '' });
+  draft.split.forEach((s) => { if (s.type !== 'fix') s.manual = false; });
+  rebalancePct(draft.split); render();
+}
+function setType(ev, pid, type) {
+  const s = draft.split.find((x) => x.pid === pid); if (!s || s.type === type) return;
+  s.type = type; s.manual = false; s.text = ''; s.value = 0;
+  rebalancePct(draft.split); render();
+}
+function onVal(ev, pid, text) {
+  const s = draft.split.find((x) => x.pid === pid); if (!s) return;
+  s.text = text;
+  if (s.type === 'fix') s.value = parseMoney(text) || 0;
+  else { const n = parseFloat(String(text).replace(',', '.')); s.value = isFinite(n) && n > 0 ? n : 0; s.manual = true; rebalancePct(draft.split); }
+  refresh(ev);
+}
+function resetSplit(ev) {
+  draft.split = ev.people.map((p) => ({ pid: p.id, type: 'pct', value: 0, manual: false, text: '' }));
+  rebalancePct(draft.split); render();
+}
+function validateDraft() {
+  const dc = draftCost();
+  const r = computeCost(dc);
+  let msg = '', ok = false;
+  if (!ev_hasPayer()) msg = 'Choose who paid.';
+  else if (dc.amount <= 0) msg = 'Enter the amount.';
+  else if (r.status === 'empty') msg = 'Select at least one person to share this cost.';
+  else if (r.status === 'over') msg = 'Fixed amounts exceed the total by ' + fmt(-r.remaining) + '.';
+  else if (r.status === 'pct') msg = 'Percentages add up to ' + fmtPct(r.pctTotal) + '% – they must make 100%.';
+  else if (r.status === 'unallocated') msg = 'Fixed amounts add up to ' + fmt(r.fixedTotal) + ' but the cost is ' + fmt(dc.amount) + '. Make one person a % to share the rest.';
+  else { ok = true; msg = '✓ Everything adds up'; }
+  return { dc, r, msg, ok };
+}
+const ev_hasPayer = () => !!draft.payer;
+function refresh(ev) {
+  if (!draft) return;
+  const { dc, r, msg, ok } = validateDraft();
+  draft.split.forEach((s) => {
+    const a = document.getElementById('amt-' + s.pid); if (a) a.textContent = fmt(r.shares[s.pid] || 0);
+    const i = document.getElementById('in-' + s.pid);
+    if (i && s.type !== 'fix' && !s.manual && document.activeElement !== i) i.value = fmtPct(s.value);
+  });
+  const hasFix = draft.split.some((s) => s.type === 'fix'), hasPct = draft.split.some((s) => s.type !== 'fix');
+  const box = document.getElementById('sumbox');
+  if (box) box.replaceChildren(
+    h('div', { class: 'r' }, h('span', {}, 'Total'), h('b', {}, fmt(dc.amount))),
+    hasFix ? h('div', { class: 'r' }, h('span', {}, 'Fixed amounts'), h('span', {}, '− ' + fmt(r.fixedTotal))) : null,
+    hasFix && hasPct ? h('div', { class: 'r' }, h('span', {}, 'Left to share by %'), h('b', {}, fmt(Math.max(0, r.remaining)))) : null,
+    hasPct ? h('div', { class: 'r' }, h('span', {}, 'Percentages'), h('span', { class: Math.abs(r.pctTotal - 100) > 0.005 ? 'neg' : '' }, fmtPct(r.pctTotal) + '%')) : null,
+    h('div', { class: 'msg ' + (ok ? 'pos' : 'neg') }, msg));
+  const sv = document.getElementById('f-save'); if (sv) sv.disabled = !ok;
+}
+function saveCost(ev, leave) {
+  const { dc, ok } = validateDraft(); if (!ok) return;
+  const obj = { id: draft.id || uid(), name: draft.name.trim() || 'Cost', amount: dc.amount, payer: draft.payer, done: draft.done, created: draft.created || Date.now(),
+    split: draft.split.map((s) => ({ pid: s.pid, type: s.type, value: s.value, manual: s.type === 'fix' ? false : !!s.manual })) };
+  const i = ev.costs.findIndex((x) => x.id === obj.id);
+  if (i >= 0) ev.costs[i] = obj; else ev.costs.push(obj);
+  ev.lastPayer = draft.payer; save(); toast('Cost saved'); leave();
+}
+
+/* ---------- DISTRIBUTION ---------- */
+function distTab(ev, c) {
+  const b = computeBalances(ev);
+  const bad = ev.costs.filter((x) => !x.done && !computeCost(x).ok).length;
+  c.append(h('div', { class: 'seg segwide' }, h('button', { class: distSub === 'overall' ? 'act' : '', onclick: () => { distSub = 'overall'; render(); } }, 'Overall'),
+    h('button', { class: distSub === 'settle' ? 'act' : '', onclick: () => { distSub = 'settle'; render(); } }, 'Settle up')));
+  if (bad) c.append(h('div', { class: 'banner' }, bad + ' cost' + (bad > 1 ? 's have' : ' has') + ' a split that doesn\'t add up – fix it in the Costs tab.'));
+  if (!ev.people.length || !ev.costs.some((x) => !x.done) && !ev.payments.length) {
+    c.append(h('div', { class: 'empty' }, h('div', { class: 'emoji' }, '⚖️'), ev.people.length ? 'Nothing to distribute yet. Add costs and they will appear here live.' : 'Add people and costs to see the distribution.')); return;
+  }
+  const rows = b.rows.slice().sort((a, z) => z.net - a.net || a.name.localeCompare(z.name));
+  const transfers = settle(rows);
+  if (distSub === 'overall') {
+    const owed = rows.reduce((a, r) => a + Math.max(0, r.net), 0);
+    c.append(h('div', { class: 'card row' }, h('div', { class: 'grow' }, h('div', { class: 'small' }, 'Active costs'), h('div', { class: 'big' }, fmt(b.activeTotal))),
+      h('div', { class: 'grow', style: 'text-align:right' }, h('div', { class: 'small' }, 'Still to be paid back'), h('div', { class: 'big ' + (owed ? 'neg' : 'pos') }, fmt(owed)))));
+    rows.forEach((r) => c.append(h('div', { class: 'card row' }, avatar(r.name), h('div', { class: 'grow' }, h('div', { class: 'title' }, r.name),
+      h('div', { class: 'small' }, 'Paid ' + fmt(r.paid) + ' · own share ' + fmt(r.share) + (r.sent || r.received ? ' · payments ' + (r.sent ? 'sent ' + fmt(r.sent) : '') + (r.sent && r.received ? ', ' : '') + (r.received ? 'received ' + fmt(r.received) : '') : ''))),
+      h('div', { style: 'text-align:right' }, r.net > 0 ? [h('div', { class: 'big pos' }, fmt(r.net)), h('div', { class: 'small' }, 'to receive')] :
+        r.net < 0 ? [h('div', { class: 'big neg' }, fmt(-r.net)), h('div', { class: 'small' }, 'to pay')] : h('span', { class: 'pill pos' }, 'Settled ✓')))));
+  } else {
+    if (!transfers.length) c.append(h('div', { class: 'empty' }, h('div', { class: 'emoji' }, '🎉'), h('div', { class: 'title', style: 'font-size:18px;white-space:normal' }, 'Everyone is settled'), 'Nobody owes anything right now.'));
+    else {
+      c.append(h('div', { class: 'small', style: 'margin:0 4px 10px' }, transfers.length + ' payment' + (transfers.length > 1 ? 's' : '') + ' settle everything. Tap “Paid” once a transfer is done to record it.'));
+      transfers.forEach((t) => c.append(h('div', { class: 'card row' }, avatar(pname(ev, t.from)),
+        h('div', { class: 'grow' }, h('div', { class: 'title' }, pname(ev, t.from) + ' → ' + pname(ev, t.to)), h('div', { class: 'big' }, fmt(t.amount))),
+        h('button', { class: 'btn ghost', onclick: () => { payPrefill = { from: t.from, to: t.to, amount: t.amount }; push('#/e/' + ev.id + '/pay/new'); } }, 'Paid'))));
+    }
+  }
+  if (rows.some((r) => r.net !== 0))
+    c.append(h('button', { class: 'btn ghost', style: 'width:100%;margin-top:6px', onclick: () => shareSummary(ev, rows, transfers) }, 'Share summary'));
+}
+async function shareSummary(ev, rows, transfers) {
+  const L = [ev.name + ' – settle up', ''];
+  transfers.forEach((t) => L.push(pname(ev, t.from) + ' → ' + pname(ev, t.to) + ': ' + fmt(t.amount)));
+  L.push('', 'Overall:'); rows.forEach((r) => L.push(r.name + ': ' + (r.net > 0 ? 'receives ' + fmt(r.net) : r.net < 0 ? 'pays ' + fmt(-r.net) : 'settled')));
+  const text = L.join('\n');
+  try { if (navigator.share) { await navigator.share({ text }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(text); toast('Summary copied'); } catch (e) { toast('Could not share'); }
+}
+
+/* ---------- PAYMENTS ---------- */
+function payTab(ev, c) {
+  const list = ev.payments.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.created - a.created);
+  const total = list.reduce((a, p) => a + p.amount, 0);
+  c.append(h('div', { class: 'card row', style: 'background:var(--brand);color:var(--brand-ink)' }, h('div', { class: 'grow' }, h('div', { style: 'opacity:.85;font-size:13px' }, 'Paid back so far'), h('div', { class: 'big', style: 'font-size:26px' }, fmt(total))),
+    h('div', { style: 'opacity:.9;font-size:13px' }, list.length + ' payment' + (list.length === 1 ? '' : 's'))));
+  if (!list.length) c.append(h('div', { class: 'empty' }, h('div', { class: 'emoji' }, '💸'), 'Record who paid who here, and the distribution updates automatically.'));
+  list.forEach((p) => c.append(h('button', { class: 'card row tap', onclick: () => push('#/e/' + ev.id + '/pay/' + p.id) }, avatar(pname(ev, p.from)),
+    h('div', { class: 'grow' }, h('div', { class: 'title' }, pname(ev, p.from) + ' → ' + pname(ev, p.to)), h('div', { class: 'small' }, (p.date || '') + (p.note ? ' · ' + p.note : ''))),
+    h('div', { class: 'big' }, fmt(p.amount)))));
+  if (ev.people.length >= 2) app.append(h('button', { class: 'fab', onclick: () => { payPrefill = null; push('#/e/' + ev.id + '/pay/new'); } }, icon('plus'), 'Add payment'));
+  else c.prepend(h('div', { class: 'banner' }, 'Add at least two people to record payments.'));
+}
+function renderPayForm(ev, pid) {
+  const key = ev.id + '/' + pid;
+  if (!payDraft || payDraft.key !== key) {
+    if (pid === 'new') {
+      const pf = payPrefill || {};
+      payDraft = { key, id: null, from: pf.from || (ev.people[0] && ev.people[0].id) || '', to: pf.to || (ev.people[1] && ev.people[1].id) || '', amountText: pf.amount ? String(pf.amount / 100) : '', note: '', date: today() };
+      payPrefill = null;
+    } else {
+      const p = ev.payments.find((x) => x.id === pid);
+      if (!p) { replace('#/e/' + ev.id + '/pay'); return; }
+      payDraft = { key, id: p.id, from: p.from, to: p.to, amountText: String(p.amount / 100), note: p.note || '', date: p.date || today(), created: p.created };
+    }
+  }
+  const leave = () => { payDraft = null; back('#/e/' + ev.id + '/pay'); };
+  app.append(header(payDraft.id ? 'Edit payment' : 'Add payment', { back: leave }));
+  const sel = (id, label, field) => h('label', { class: 'field' }, h('span', {}, label),
+    h('select', { class: 'inp', id, onchange: (e) => { payDraft[field] = e.target.value; chk(); } }, ev.people.map((p) => h('option', { value: p.id }, p.name))));
+  const msgEl = h('div', { class: 'msg neg' });
+  const c = h('div', { class: 'content noNav' }, sel('p-from', 'Who paid', 'from'), sel('p-to', 'Paid to', 'to'),
+    h('label', { class: 'field' }, h('span', {}, 'Amount'), h('input', { class: 'inp', inputmode: 'decimal', placeholder: '0', value: payDraft.amountText, oninput: (e) => { payDraft.amountText = e.target.value; chk(); } })),
+    h('label', { class: 'field' }, h('span', {}, 'Date'), h('input', { class: 'inp', type: 'date', value: payDraft.date, oninput: (e) => (payDraft.date = e.target.value) })),
+    h('label', { class: 'field' }, h('span', {}, 'Note (optional)'), h('input', { class: 'inp', placeholder: 'e.g. bank transfer', maxlength: 80, value: payDraft.note, oninput: (e) => (payDraft.note = e.target.value) })),
+    msgEl);
+  c.querySelector('#p-from').value = payDraft.from; c.querySelector('#p-to').value = payDraft.to;
+  if (payDraft.id) c.append(h('button', { class: 'btn danger', style: 'width:100%;margin-top:14px', onclick: async () => {
+    if (await confirmBox('Delete this payment?', 'The distribution will count that money as unpaid again.', 'Delete', true)) { ev.payments = ev.payments.filter((x) => x.id !== payDraft.id); save(); leave(); } } }, 'Delete payment'));
+  const saveBtn = h('button', { class: 'btn', onclick: () => {
+    const amt = parseMoney(payDraft.amountText);
+    const obj = { id: payDraft.id || uid(), from: payDraft.from, to: payDraft.to, amount: amt, note: payDraft.note.trim(), date: payDraft.date || today(), created: payDraft.created || Date.now() };
+    const i = ev.payments.findIndex((x) => x.id === obj.id); if (i >= 0) ev.payments[i] = obj; else ev.payments.push(obj);
+    save(); toast('Payment recorded'); leave(); } }, payDraft.id ? 'Save changes' : 'Save payment');
+  function chk() {
+    const amt = parseMoney(payDraft.amountText);
+    let m = '';
+    if (payDraft.from === payDraft.to) m = 'Choose two different people.'; else if (!amt || amt <= 0) m = 'Enter the amount.';
+    msgEl.textContent = m; saveBtn.disabled = !!m;
+  }
+  app.append(c, h('div', { class: 'footer' }, h('button', { class: 'btn ghost', onclick: leave }, 'Cancel'), saveBtn));
+  chk();
+}
+
+/* ---------- boot ---------- */
+if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+render();
+</script>
+</body>
+</html>
