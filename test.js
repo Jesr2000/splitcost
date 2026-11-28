@@ -1,5 +1,5 @@
 const assert = require('assert');
-const L = require('./logic.js');
+const L = require('./www/logic.js');
 const T = (name, fn) => { fn(); console.log('ok -', name); };
 
 T('parseMoney', () => {

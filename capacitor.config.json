@@ -1,0 +1,7 @@
+{
+  "appId": "com.jesr2000.splitcamp",
+  "appName": "SplitCamp",
+  "webDir": "www",
+  "backgroundColor": "#f3f0e8",
+  "android": { "allowMixedContent": false }
+}

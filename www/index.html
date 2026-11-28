@@ -119,6 +119,11 @@ try { navigator.storage && navigator.storage.persist && navigator.storage.persis
 const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
 const getEvent = (id) => db.events.find((e) => e.id === id);
 
+/* ---------- native (Android app) helpers ---------- */
+const CAPJS = window.Capacitor;
+const isNative = !!(CAPJS && CAPJS.isNativePlatform && CAPJS.isNativePlatform());
+async function nativeShare(opts) { await CAPJS.Plugins.Share.share(opts); }
+
 /* ---------- helpers ---------- */
 function h(tag, attrs, ...kids) {
   const el = document.createElement(tag);
@@ -304,6 +309,14 @@ async function eventMenu(ev, inside) {
 async function homeMenu() {
   const a = await actionSheet([{ id: 'export', label: 'Export backup', icon: 'share' }, { id: 'import', label: 'Import backup', icon: 'plus' }]);
   if (a === 'export') {
+    const fname = 'splitcamp-backup-' + today() + '.json';
+    if (isNative) {
+      try {
+        const w = await CAPJS.Plugins.Filesystem.writeFile({ path: fname, data: JSON.stringify(db, null, 1), directory: 'CACHE', encoding: 'utf8' });
+        await nativeShare({ title: fname, url: w.uri, dialogTitle: 'Save or send backup' });
+      } catch (e) { if (!/cancel/i.test(String(e && e.message))) toast('Could not export backup'); }
+      return;
+    }
     const blob = new Blob([JSON.stringify(db, null, 1)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = h('a', { href: url, download: 'splitcamp-backup-' + today() + '.json' }); document.body.append(link); link.click(); link.remove();
@@ -574,6 +587,7 @@ async function shareSummary(ev, rows, transfers) {
   transfers.forEach((t) => L.push(pname(ev, t.from) + ' → ' + pname(ev, t.to) + ': ' + fmt(t.amount)));
   L.push('', 'Overall:'); rows.forEach((r) => L.push(r.name + ': ' + (r.net > 0 ? 'receives ' + fmt(r.net) : r.net < 0 ? 'pays ' + fmt(-r.net) : 'settled')));
   const text = L.join('\n');
+  if (isNative) { try { await nativeShare({ title: ev.name, text, dialogTitle: 'Share summary' }); } catch (e) {} return; }
   try { if (navigator.share) { await navigator.share({ text }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
   try { await navigator.clipboard.writeText(text); toast('Summary copied'); } catch (e) { toast('Could not share'); }
 }
@@ -633,7 +647,7 @@ function renderPayForm(ev, pid) {
 }
 
 /* ---------- boot ---------- */
-if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+if (!isNative && 'serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 render();
 </script>
 </body>
