@@ -40,4 +40,21 @@ v35.mkdir(exist_ok=True)
     </style>
 </resources>
 ''')
+# 4. sign with the committed key so every build has the same certificate (updates install over old versions)
+gr = pathlib.Path('android/app/build.gradle')
+g = gr.read_text()
+if 'signingConfigs' not in g:
+    marker = '    buildTypes {'
+    assert marker in g, 'buildTypes not found in app/build.gradle'
+    g = g.replace(marker, """    signingConfigs {
+        debug {
+            storeFile file('../../debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+            storeType 'pkcs12'
+        }
+    }
+""" + marker, 1)
+    gr.write_text(g)
 print('android patched')

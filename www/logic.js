@@ -47,8 +47,11 @@
       else s = s.replace(/,/g, '');
     } else if (lastComma >= 0) {
       const parts = s.split(',');
-      if (parts.length > 2 || (parts.length === 2 && parts[1].length === 3 && thousands(parts[0]))) s = s.replace(/,/g, '');
-      else s = s.replace(',', '.');
+      if (parts.length > 2) {
+        if (thousands(parts[0]) && parts.slice(1).every((q) => /^\d{3}$/.test(q))) s = parts.join('');
+        else return null;
+      } else if (parts[1].length === 3 && thousands(parts[0])) s = parts.join('');
+      else s = parts.join('.');
     } else if (lastDot >= 0) {
       const parts = s.split('.');
       if (parts.length > 2) {
@@ -62,7 +65,7 @@
     if (!isFinite(n) || n > MAX_UNITS) return null;
     // exact decimal rounding (1.005 -> 1.01): shift the decimal point in the string, not by float multiplication
     const cents = Math.round(Number(s.replace(/\.$/, '') + 'e2'));
-    return neg ? -cents : cents;
+    return neg && cents > 0 ? -cents : cents;
   }
 
   /**

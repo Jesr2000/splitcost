@@ -12,23 +12,23 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <style>
 :root{
-  --bg:#f3f0e8; --card:#ffffff; --ink:#1f2a24; --muted:#6b756f; --line:#e4e0d4;
-  --brand:#2f6f4e; --brand-ink:#ffffff; --brand-soft:#e3efe8;
-  --pos:#23784a; --pos-soft:#e1f2e7; --neg:#c0392b; --neg-soft:#fbe7e4; --warn:#a96a00; --warn-soft:#fdf0d5;
+  --bg:#f3f0e8; --card:#ffffff; --ink:#1f2a24; --muted:#5c6761; --line:#e4e0d4;
+  --brand:#2f6f4e; --brand-fg:#2a6347; --brand-ink:#ffffff; --brand-soft:#e3efe8;
+  --pos:#23784a; --pos-soft:#e1f2e7; --neg:#c0392b; --neg-soft:#fbe7e4; --warn:#8a5600; --warn-soft:#fdf0d5;
   --shadow:0 1px 2px rgba(0,0,0,.06),0 4px 14px rgba(0,0,0,.06);
   --nav-h:62px;
 }
 @media (prefers-color-scheme:dark){
   :root{--bg:#141a17; --card:#1e2622; --ink:#eaf0ec; --muted:#93a099; --line:#2c3732;
-    --brand:#4a9a72; --brand-ink:#0d1712; --brand-soft:#223a2e; --pos:#5fc489; --pos-soft:#1d3528; --neg:#ef7d6e; --neg-soft:#3b2220; --warn:#e8b04a; --warn-soft:#3a2f17;
+    --brand:#4a9a72; --brand-fg:#8fd6ae; --brand-ink:#0d1712; --brand-soft:#223a2e; --pos:#5fc489; --pos-soft:#1d3528; --neg:#ef7d6e; --neg-soft:#3b2220; --warn:#e8b04a; --warn-soft:#3a2f17;
     --shadow:0 1px 2px rgba(0,0,0,.4)}
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overscroll-behavior-y:contain}
-#app{display:flex;flex-direction:column;height:100dvh;max-width:640px;margin:0 auto;position:relative;background:var(--bg)}
+#app{display:flex;flex-direction:column;height:100vh;height:100dvh;max-width:640px;margin:0 auto;position:relative;background:var(--bg)}
 button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0}
 input,select{font:inherit;color:var(--ink);font-size:16px}
-.header{display:flex;align-items:center;gap:6px;padding:calc(env(safe-area-inset-top) + 10px) 8px 10px 12px;background:var(--brand);color:var(--brand-ink);flex:none}
+.header{display:flex;align-items:center;gap:6px;padding:calc(env(safe-area-inset-top) + 10px) 8px 10px 12px;background:#2f6f4e;color:#fff;flex:none}
 .header h1{flex:1;font-size:20px;margin:0 0 0 4px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .header .sub{font-size:12px;opacity:.85;font-weight:400;display:block}
 .hbtn{width:42px;height:42px;border-radius:50%;display:grid;place-items:center}
@@ -44,7 +44,7 @@ input,select{font:inherit;color:var(--ink);font-size:16px}
 .small{font-size:13px;color:var(--muted)}
 .big{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}
 .pos{color:var(--pos)} .neg{color:var(--neg)} .muted{color:var(--muted)}
-.pill{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--brand-soft);color:var(--brand)}
+.pill{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--brand-soft);color:var(--brand-fg)}
 .pill.warn{background:var(--warn-soft);color:var(--warn)} .pill.pos{background:var(--pos-soft);color:var(--pos)} .pill.neg{background:var(--neg-soft);color:var(--neg)}
 .avatar{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-weight:700;color:#fff;flex:none;font-size:15px}
 .section{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:16px 4px 8px;font-weight:700}
@@ -52,25 +52,25 @@ input,select{font:inherit;color:var(--ink);font-size:16px}
 .fab.noNav{bottom:calc(18px + env(safe-area-inset-bottom))}
 .nav{position:absolute;left:0;right:0;bottom:0;height:calc(var(--nav-h) + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);background:var(--card);border-top:1px solid var(--line);display:flex;z-index:6}
 .nav button{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:12px;color:var(--muted);font-weight:600}
-.nav button.act{color:var(--brand)}
+.nav button.act{color:var(--brand-fg)}
 .nav svg{width:24px;height:24px}
 .seg{display:inline-flex;background:var(--bg);border-radius:10px;padding:3px;border:1px solid var(--line)}
-.seg button{padding:6px 14px;border-radius:8px;font-weight:650;font-size:14px;color:var(--muted)}
-.seg button.act{background:var(--card);color:var(--brand);box-shadow:var(--shadow)}
+.seg button{padding:10px 16px;min-height:40px;border-radius:8px;font-weight:650;font-size:14px;color:var(--muted)}
+.seg button.act{background:var(--card);color:var(--brand-fg);box-shadow:var(--shadow)}
 .segwide{display:flex;margin-bottom:12px}.segwide button{flex:1;padding:9px}
 .field{display:block;margin-bottom:12px}
 .field>span{display:block;font-size:13px;color:var(--muted);margin:0 2px 4px;font-weight:600}
 .inp{width:100%;padding:12px 12px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);outline:none}
-.inp:focus{border-color:var(--brand)}
+.inp:focus{border-color:var(--brand-fg)}
 .btn{background:var(--brand);color:var(--brand-ink);padding:12px 18px;border-radius:12px;font-weight:700}
-.btn.ghost{background:var(--brand-soft);color:var(--brand)}
+.btn.ghost{background:var(--brand-soft);color:var(--brand-fg)}
 .btn.danger{background:var(--neg-soft);color:var(--neg)}
 .btn[disabled]{opacity:.4;pointer-events:none}
 .addrow{display:flex;gap:8px;margin-bottom:12px}
-.icon-btn{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:var(--muted)}
+.icon-btn{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:var(--muted)}
 .icon-btn:active{background:var(--bg)}
 .check{width:26px;height:26px;border-radius:8px;border:2px solid var(--line);display:grid;place-items:center;flex:none;color:#fff}
-.check.on{background:var(--brand);border-color:var(--brand)}
+.check.on{background:var(--brand);border-color:var(--brand-fg)}
 .check svg{width:16px;height:16px}
 .done{opacity:.55}.done .title{text-decoration:line-through}
 .srow{padding:10px 0;border-top:1px solid var(--line)}
@@ -79,7 +79,7 @@ input,select{font:inherit;color:var(--ink);font-size:16px}
 .srow .l1{display:flex;align-items:center;gap:10px}
 .srow .l2{display:flex;align-items:center;gap:10px;margin:8px 0 0 36px}
 .sval{width:92px;padding:8px 10px;border-radius:10px;border:1.5px solid var(--line);background:var(--card);text-align:right;outline:none}
-.sval:focus{border-color:var(--brand)}
+.sval:focus{border-color:var(--brand-fg)}
 .samt{font-weight:650;font-variant-numeric:tabular-nums}
 .sum{background:var(--brand-soft);border-radius:14px;padding:12px 14px;margin-top:10px}
 .sum .r{display:flex;justify-content:space-between;font-size:14px;padding:2px 0;font-variant-numeric:tabular-nums}
@@ -97,13 +97,13 @@ input,select{font:inherit;color:var(--ink);font-size:16px}
 .empty{text-align:center;color:var(--muted);padding:40px 20px}
 .empty .emoji{font-size:44px;margin-bottom:6px}
 .banner{background:var(--warn-soft);color:var(--warn);padding:10px 12px;border-radius:12px;font-size:14px;font-weight:600;margin-bottom:10px}
-.install{background:var(--brand-soft);color:var(--brand);padding:12px;border-radius:14px;margin-bottom:10px;display:flex;gap:10px;align-items:center;font-weight:600}
+.install{background:var(--brand-soft);color:var(--brand-fg);padding:12px;border-radius:14px;margin-bottom:10px;display:flex;gap:10px;align-items:center;font-weight:600}
 .arrow{color:var(--muted);margin:0 4px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
-.chip{background:var(--brand-soft);color:var(--brand);padding:7px 13px;border-radius:999px;font-weight:650;font-size:14px}
+.chip{background:var(--brand-soft);color:var(--brand-fg);padding:11px 15px;min-height:44px;border-radius:999px;font-weight:650;font-size:14px}
 .gbox{border:1.5px solid var(--line);border-radius:14px;padding:12px;margin-top:10px;background:var(--bg)}
 .gbox .chip{background:var(--card);border:1.5px solid var(--line);color:var(--muted)}
-.gbox .chip.on{background:var(--brand);border-color:var(--brand);color:var(--brand-ink)}
+.gbox .chip.on{background:var(--brand);border-color:var(--brand-fg);color:var(--brand-ink)}
 .gitem{padding:7px 2px;border-top:1px solid var(--line)}
 .gitem:first-of-type{border-top:0}
 .chip{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -141,19 +141,28 @@ function normalizeDb(raw) {
   arr(raw && raw.events).forEach((e) => {
     if (!isObj(e)) return;
     let id = safeId(e.id); if (seen.has(id)) id = uid(); seen.add(id);
-    const pset = new Set(); const people = [];
-    arr(e.people).forEach((p) => { if (!isObj(p)) return; const pid = safeId(p.id); if (pset.has(pid)) return; pset.add(pid); people.push({ id: pid, name: str(p.name, 60, '?') || '?' }); });
+    // people get unique safe ids; everything that refers to a person is mapped through pmap
+    const pmap = new Map(), used = new Set(); const people = [];
+    arr(e.people).forEach((p) => {
+      if (!isObj(p)) return;
+      const orig = String(p.id);
+      if (pmap.has(orig)) return; // same person listed twice
+      let pid = safeId(p.id); if (used.has(pid)) pid = pid.slice(0, 30) + '_' + uid();
+      used.add(pid); pmap.set(orig, pid); people.push({ id: pid, name: str(p.name, 60, '?') || '?' });
+    });
+    const ref = (v) => { const k = String(v); return pmap.has(k) ? pmap.get(k) : safeId(v); };
     const cset = new Set();
     const costs = arr(e.costs).filter(isObj).map((c) => {
       let cid = safeId(c.id); if (cset.has(cid)) cid = uid(); cset.add(cid);
-      return { id: cid, name: str(c.name, 60, 'Cost'), amount: cents(c.amount), payer: safeId(c.payer), done: !!c.done, created: num(c.created, Date.now()),
-        groups: arr(c.groups).filter(isObj).map((g) => ({ id: safeId(g.id), people: arr(g.people).map(safeId),
+      return { id: cid, name: str(c.name, 60, 'Cost'), amount: cents(c.amount), payer: ref(c.payer), done: !!c.done, created: num(c.created, Date.now()),
+        groups: arr(c.groups).filter(isObj).map((g) => ({ id: safeId(g.id), people: arr(g.people).map(ref),
           items: arr(g.items).filter(isObj).map((i) => ({ id: safeId(i.id), name: str(i.name, 50, ''), amount: cents(i.amount) })) })),
-        split: arr(c.split).filter(isObj).map((x) => ({ pid: safeId(x.pid), type: ['fix', 'pct', 'share'].includes(x.type) ? x.type : 'pct', value: num(x.value, 0), manual: !!x.manual })) };
+        split: arr(c.split).filter(isObj).map((x) => { const type = ['fix', 'pct', 'share'].includes(x.type) ? x.type : 'pct'; const v = num(x.value, 0);
+          return { pid: ref(x.pid), type, value: type === 'fix' ? Math.round(v) : v, manual: !!x.manual }; }) };
     });
-    const payments = arr(e.payments).filter(isObj).map((q) => ({ id: safeId(q.id), from: safeId(q.from), to: safeId(q.to), amount: cents(q.amount), note: str(q.note, 80, ''),
+    const payments = arr(e.payments).filter(isObj).map((q) => ({ id: safeId(q.id), from: ref(q.from), to: ref(q.to), amount: cents(q.amount), note: str(q.note, 80, ''),
       date: typeof q.date === 'string' ? q.date.slice(0, 10) : '', created: num(q.created, Date.now()) }));
-    out.events.push({ id, name: str(e.name, 60, 'Event') || 'Event', created: num(e.created, Date.now()), people, costs, payments, lastPayer: e.lastPayer ? safeId(e.lastPayer) : null });
+    out.events.push({ id, name: str(e.name, 60, 'Event') || 'Event', created: num(e.created, Date.now()), people, costs, payments, lastPayer: e.lastPayer ? ref(e.lastPayer) : null });
   });
   return out;
 }
@@ -181,6 +190,14 @@ window.addEventListener('storage', (e) => {
 });
 try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
 const getEvent = (id) => db.events.find((e) => e.id === id);
+// run a change; if it can't be saved, put everything back exactly as it was
+function mutate(fn) {
+  const snap = JSON.stringify(db);
+  fn();
+  if (save()) return true;
+  db = JSON.parse(snap); render();
+  return false;
+}
 
 /* ---------- native (Android app) helpers ---------- */
 const CAPJS = window.Capacitor;
@@ -258,7 +275,7 @@ function avatar(name) {
   return h('div', { class: 'avatar', style: 'background:' + COLORS[n % COLORS.length] }, (Array.from(name.trim())[0] || '?').toUpperCase());
 }
 const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
-const pname = (ev, id) => { const p = ev.people.find((x) => x.id === id); return p ? p.name : 'Unknown'; };
+const pname = (ev, id) => { const p = ev.people.find((x) => x.id === id); return p ? p.name : '?'; };
 
 let toastEl = null, toastT = 0;
 function toast(msg, ms) {
@@ -333,7 +350,7 @@ function render() {
     if (r.name === 'home') renderHome();
     else {
       const ev = getEvent(r.id);
-      if (!ev) { replace('#/'); return; }
+      if (!ev) { history.replaceState(null, '', '#/'); render(); return; }
       if (r.tab === 'costs' && r.sub) renderCostForm(ev, r.sub);
       else if (r.tab === 'pay' && r.sub) renderPayForm(ev, r.sub);
       else renderEvent(ev, r.tab);
@@ -400,10 +417,10 @@ async function newEvent() {
 }
 async function eventMenu(ev, inside) {
   const a = await actionSheet([{ id: 'rename', label: 'Rename event', icon: 'edit' }, { id: 'delete', label: 'Delete event', icon: 'trash', danger: true }]);
-  if (a === 'rename') { const n = await promptBox('Rename event', ev.name); if (n) { ev.name = n; save(); render(); } }
+  if (a === 'rename') { const n = await promptBox('Rename event', ev.name); if (n) { if (mutate(() => { ev.name = n; })) render(); } }
   if (a === 'delete') {
     if (await confirmBox('Delete "' + ev.name + '"?', 'All its people, costs and payments will be deleted. This cannot be undone.', 'Delete', true)) {
-      db.events = db.events.filter((x) => x.id !== ev.id); save();
+      if (!mutate(() => { db.events = db.events.filter((x) => x.id !== ev.id); })) return;
       if (inside) back('#/'); else render();
     }
   }
@@ -444,7 +461,7 @@ async function homeMenu() {
         const repl = data.events.filter((e) => getEvent(e.id)), fresh = data.events.length - repl.length;
         const msg = fresh + ' new event' + (fresh === 1 ? '' : 's') + (repl.length ? '. ' + repl.length + ' event' + (repl.length === 1 ? '' : 's') + ' on this phone will be replaced by the version in the file (' + repl.slice(0, 4).map((e) => e.name).join(', ') + (repl.length > 4 ? ', …' : '') + ')' : '') + '. A copy of your current data is kept so you can undo.';
         if (!(await confirmBox('Import ' + data.events.length + ' event' + (data.events.length === 1 ? '' : 's') + '?', msg, 'Import'))) return;
-        try { localStorage.setItem(KEY + '.before-import', JSON.stringify(db)); } catch (_) {}
+        try { localStorage.setItem(KEY + '.before-import', JSON.stringify(db)); } catch (_) { toast('Not enough storage to keep an undo copy – export a backup first.', 6000); return; }
         const before = db.events.slice();
         data.events.forEach((e) => { const i = db.events.findIndex((x) => x.id === e.id); if (i >= 0) db.events[i] = e; else db.events.push(e); });
         if (save()) { render(); toast('Backup imported'); } else db.events = before;
@@ -502,16 +519,21 @@ async function removePerson(ev, p) {
   const inSplit = ev.costs.filter((x) => x.split.some((s) => s.pid === p.id) || (x.groups || []).some((g) => g.people.includes(p.id)));
   const msg = inSplit.length ? 'They are in ' + inSplit.length + ' cost' + (inSplit.length > 1 ? 's' : '') + '. Their share goes back to the others: percentages become equal again if they no longer add up to 100%, and items that only concerned them go back into the shared rest. A cost that still can\'t add up is marked "Split needs fixing" and left out of the totals until you fix it.' : '';
   if (!(await confirmBox('Remove ' + p.name + '?', msg, 'Remove', true))) return;
-  inSplit.forEach((x) => {
-    x.split = x.split.filter((s) => s.pid !== p.id);
-    const pcts = x.split.filter((s) => s.type === 'pct');
-    if (pcts.length && !x.split.some((s) => s.type === 'share') && Math.abs(pcts.reduce((a, s) => a + (Number(s.value) || 0), 0) - 100) > 0.005) pcts.forEach((s) => (s.manual = false));
-    rebalancePct(x.split);
-    x.groups = (x.groups || []).map((g) => Object.assign({}, g, { people: g.people.filter((q) => q !== p.id) })).filter((g) => g.people.length > 0);
-  });
-  ev.people = ev.people.filter((x) => x.id !== p.id); save(); render();
+  const before = JSON.stringify(inSplit.map((x) => computeCost(x).shares));
+  if (!mutate(() => {
+    inSplit.forEach((x) => {
+      x.split = x.split.filter((s) => s.pid !== p.id);
+      const pcts = x.split.filter((s) => s.type === 'pct');
+      if (pcts.length && !x.split.some((s) => s.type === 'share') && Math.abs(pcts.reduce((a, s) => a + (Number(s.value) || 0), 0) - 100) > 0.005) pcts.forEach((s) => (s.manual = false));
+      rebalancePct(x.split);
+      x.groups = (x.groups || []).map((g) => Object.assign({}, g, { people: g.people.filter((q) => q !== p.id) })).filter((g) => g.people.length > 0);
+    });
+    ev.people = ev.people.filter((x) => x.id !== p.id);
+  })) return;
+  render();
   const broken = inSplit.filter((x) => !computeCost(x).ok).length;
   if (broken) toast(broken + (broken === 1 ? ' cost needs' : ' costs need') + ' fixing in the Costs tab', 5000);
+  else if (inSplit.length) toast(inSplit.length + (inSplit.length === 1 ? ' cost was' : ' costs were') + ' updated – check the amounts in Distribution', 5000);
 }
 
 /* costs */
@@ -556,12 +578,12 @@ function startDraft(ev, cid) {
   if (draft && draft.key === key) return true;
   if (cid === 'new') {
     const payer = ev.people.find((p) => p.id === ev.lastPayer) ? ev.lastPayer : (ev.people[0] ? ev.people[0].id : '');
-    draft = { key, id: null, name: '', amountText: '', payer, done: false, mode: 'pct', groups: [], split: ev.people.map((p) => newEntry(p.id, 'pct')) };
+    draft = { key, id: null, cid: uid(), name: '', amountText: '', payer, done: false, mode: 'pct', groups: [], split: ev.people.map((p) => newEntry(p.id, 'pct')) };
     rebalancePct(draft.split);
   } else {
     const c = ev.costs.find((x) => x.id === cid);
     if (!c) return false;
-    draft = { key, id: c.id, name: c.name, amountText: c.amount ? String(c.amount / 100) : '', payer: c.payer, done: !!c.done, created: c.created,
+    draft = { key, id: c.id, cid: c.id, name: c.name, amountText: c.amount ? String(c.amount / 100) : '', payer: c.payer, done: !!c.done, created: c.created,
       mode: c.split.some((s) => s.type === 'share') ? 'share' : 'pct',
       groups: (c.groups || []).map((g) => ({ id: g.id, people: g.people.slice(), items: g.items.map((i) => Object.assign({}, i)), nn: '', na: '' })),
       split: c.split.map((s) => ({ pid: s.pid, type: s.type, value: s.value, manual: !!s.manual, text: s.type === 'fix' ? String(s.value / 100) : (s.type === 'share' || s.manual) ? String(s.value) : '' })) };
@@ -572,7 +594,7 @@ function startDraft(ev, cid) {
   if (!ids.has(draft.payer)) draft.payer = ev.people[0] ? ev.people[0].id : '';
   return true;
 }
-const draftCost = () => ({ id: draft.id || '', amount: parseMoney(draft.amountText) || 0, groups: draft.groups.map((g) => ({ people: g.people, items: g.items })), split: draft.split.map((s) => ({ pid: s.pid, type: s.type, value: s.value })) });
+const draftCost = () => ({ id: draft.cid, amount: parseMoney(draft.amountText) || 0, groups: draft.groups.map((g) => ({ people: g.people, items: g.items })), split: draft.split.map((s) => ({ pid: s.pid, type: s.type, value: s.value })) });
 let focusGroup = null;
 
 function renderCostForm(ev, cid) {
@@ -612,7 +634,7 @@ function renderCostForm(ev, cid) {
     h('button', { class: 'card row tap', onclick: () => { draft.done = !draft.done; render(); } }, h('div', { class: 'check' + (draft.done ? ' on' : '') }, draft.done ? icon('check', 16) : null),
       h('div', { class: 'grow' }, h('div', { class: 'title' }, 'Mark as done'), h('div', { class: 'small' }, 'Done costs are ignored in the distribution'))),
     h('button', { class: 'btn danger', style: 'width:100%', onclick: async () => {
-      if (await confirmBox('Delete this cost?', 'This cannot be undone.', 'Delete', true)) { if (!draft) return; ev.costs = ev.costs.filter((x) => x.id !== draft.id); save(); leave(); }
+      if (await confirmBox('Delete this cost?', 'This cannot be undone.', 'Delete', true)) { if (!draft) return; const did = draft.id; if (mutate(() => { ev.costs = ev.costs.filter((x) => x.id !== did); })) leave(); }
     } }, 'Delete cost'));
 
   app.append(c, h('div', { class: 'footer' }, h('button', { class: 'btn ghost', onclick: leave }, 'Cancel'), h('button', { class: 'btn', id: 'f-save', onclick: () => saveCost(ev, leave) }, draft.id ? 'Save changes' : 'Save cost')));
@@ -642,7 +664,7 @@ function groupBox(ev, g, gi) {
     h('div', { class: 'chips', style: 'margin:6px 0 8px' }, ev.people.map((p) => h('button', { class: 'chip' + (g.people.includes(p.id) ? ' on' : ''), onclick: () => { g.people = g.people.includes(p.id) ? g.people.filter((x) => x !== p.id) : g.people.concat(p.id); render(); } }, p.name))),
     g.items.map((it) => h('div', { class: 'row gitem' }, h('div', { class: 'grow' }, it.name || 'Item'), h('b', {}, fmt(it.amount)), h('button', { class: 'icon-btn', style: 'width:32px;height:32px', 'aria-label': 'Delete item', onclick: () => { g.items = g.items.filter((x) => x !== it); render(); } }, icon('trash', 17)))),
     h('div', { class: 'addrow', style: 'margin:8px 0 0' }, nameIn, amtIn, h('button', { class: 'btn', onclick: addItem }, 'Add')),
-    g.items.length ? h('div', { class: 'small', style: 'margin-top:8px' }, 'Group total ' + fmt(total) + (g.people.length ? ' → ' + fmt(Math.round(total / g.people.length)) + ' each for ' + g.people.length + (g.people.length === 1 ? ' person' : ' people') : ' – tick who is concerned')) : null);
+    g.items.length ? h('div', { class: 'small', style: 'margin-top:8px' }, 'Group total ' + fmt(total) + (g.people.length ? ' → about ' + fmt(Math.round(total / g.people.length)) + ' each for ' + g.people.length + (g.people.length === 1 ? ' person' : ' people') : ' – tick who is concerned')) : null);
 }
 function splitRow(ev, p) {
   const s = draft.split.find((x) => x.pid === p.id);
@@ -687,7 +709,7 @@ function onVal(ev, pid, text) {
   const t = String(text).trim();
   if (s.type === 'fix') { const v = t === '' ? 0 : parseMoney(t); s.value = v === null ? NaN : v; }
   else {
-    const n = t === '' ? 0 : Number(t.replace(',', '.'));
+    const n = t === '' ? 0 : /^(\d+([.,]\d+)?|[.,]\d+)$/.test(t) ? Number(t.replace(',', '.')) : NaN;
     s.value = Number.isFinite(n) ? n : NaN;
     if (s.type === 'pct') { s.manual = true; rebalancePct(draft.split); }
   }
@@ -751,7 +773,7 @@ function saveCost(ev, leave) {
   const { dc, ok } = validateDraft(); if (!ok) return;
   const ids = new Set(ev.people.map((q) => q.id));
   if (!ids.has(draft.payer)) { toast('Choose who paid.'); return; }
-  const obj = { id: draft.id || uid(), name: draft.name.trim() || 'Cost', amount: dc.amount, payer: draft.payer, done: draft.done, created: draft.created || Date.now(),
+  const obj = { id: draft.cid, name: draft.name.trim() || 'Cost', amount: dc.amount, payer: draft.payer, done: draft.done, created: draft.created || Date.now(),
     groups: draft.groups.filter((g) => g.items.length).map((g) => ({ id: g.id, people: g.people.filter((q) => ids.has(q)), items: g.items })),
     split: draft.split.filter((q) => ids.has(q.pid)).map((q) => ({ pid: q.pid, type: q.type, value: q.value, manual: q.type === 'pct' ? !!q.manual : false })) };
   draft.saving = true;
@@ -846,9 +868,11 @@ function buildSummaryPdf(ev) {
   font(10, false, [225, 238, 230]);
   const d = new Date(); doc.text('Cost summary  -  ' + d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }), M, 22);
   y = 40;
-  const active = ev.costs.filter((x) => !x.done), doneC = ev.costs.filter((x) => x.done);
+  const notCounted = ev.costs.filter((x) => !x.done && !computeCost(x).ok);
+  const active = ev.costs.filter((x) => !x.done && computeCost(x).ok), doneC = ev.costs.filter((x) => x.done);
   font(11, true); doc.text('Total of active costs: ' + fmt(b.activeTotal), M, y);
   font(10, false, [107, 117, 111]); doc.text(ev.people.length + ' people  -  ' + active.length + (active.length === 1 ? ' cost' : ' costs') + ' counted' + (doneC.length ? '  -  ' + doneC.length + ' marked done' : ''), R, y, { align: 'right' }); y += 4;
+  if (notCounted.length) { y += 5; font(9, true, [169, 106, 0]); doc.text('Not counted (split does not add up): ' + fit(notCounted.map((x) => x.name).join(', '), 150), M, y); y += 1; }
   const h1 = (t) => { need(24); y += 8; font(13, true, [47, 111, 78]); doc.text(t, M, y); y += 2; doc.setDrawColor(47, 111, 78); doc.setLineWidth(0.4); doc.line(M, y, R, y); y += 6; };
   const head = (cols) => { need(14); doc.setFillColor(237, 242, 238); doc.rect(M, y - 4.5, R - M, 7, 'F'); font(9, true, [80, 92, 85]); cols.forEach((c) => doc.text(c.t, c.x, y, { align: c.a || 'left' })); y += 7; };
   const line = (cols, rgb, bold) => { need(8); font(10, bold, rgb); cols.forEach((c) => doc.text(c.t, c.x, y, { align: c.a || 'left' })); y += 6; doc.setDrawColor(228, 224, 212); doc.setLineWidth(0.15); doc.line(M, y - 3.8, R, y - 3.8); };
@@ -870,7 +894,8 @@ function buildSummaryPdf(ev) {
     const r = computeCost(x);
     const how = x.split.some((q) => q.type === 'share') ? 'by shares' : x.split.some((q) => q.type === 'pct') ? 'by percent' : 'fixed amounts';
     const nf = x.split.filter((q) => q.type === 'fix').length;
-    const detail = x.split.map((q) => pn(ev, q.pid) + ' ' + fmt(r.shares[q.pid] || 0)).join('   |   ');
+    const order = x.split.map((q) => q.pid).concat(Object.keys(r.shares).filter((k) => !x.split.some((q) => q.pid === k) && r.shares[k] > 0));
+    const detail = order.map((k) => pn(ev, k) + ' ' + fmt(r.shares[k] || 0)).join('   |   ');
     const wrapped = needsUni(detail) ? detail.split('   |   ').reduce((acc, part) => { const last = acc[acc.length - 1]; if (last !== undefined && (last + '   |   ' + part).length < 85) acc[acc.length - 1] = last + '   |   ' + part; else acc.push(part); return acc; }, []) : doc.splitTextToSize(detail, R - M - 4);
     need(10 + wrapped.length * 4.5);
     font(10.5, true); doc.text(fit(x.name, 110), M, y); doc.text(fmt(x.amount), R, y, { align: 'right' }); y += 4.6;
@@ -901,7 +926,7 @@ function buildSummaryPdf(ev) {
 async function exportPdf(ev) {
   try {
     const doc = buildSummaryPdf(ev);
-    const name = (ev.name.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'event') + '-summary.pdf';
+    const name = (ev.name.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'event') + '-summary-' + today() + '.pdf';
     if (isNative) {
       const data = doc.output('datauristring').split(',')[1];
       const w = await CAPJS.Plugins.Filesystem.writeFile({ path: name, data, directory: 'CACHE' });
@@ -949,7 +974,7 @@ function renderPayForm(ev, pid) {
     msgEl);
   c.querySelector('#p-from').value = payDraft.from; c.querySelector('#p-to').value = payDraft.to;
   if (payDraft.id) c.append(h('button', { class: 'btn danger', style: 'width:100%;margin-top:14px', onclick: async () => {
-    if (await confirmBox('Delete this payment?', 'The distribution will count that money as unpaid again.', 'Delete', true)) { if (!payDraft) return; ev.payments = ev.payments.filter((x) => x.id !== payDraft.id); save(); leave(); } } }, 'Delete payment'));
+    if (await confirmBox('Delete this payment?', 'The distribution will count that money as unpaid again.', 'Delete', true)) { if (!payDraft) return; const did = payDraft.id; if (mutate(() => { ev.payments = ev.payments.filter((x) => x.id !== did); })) leave(); } } }, 'Delete payment'));
   const saveBtn = h('button', { class: 'btn', onclick: () => {
     if (!payDraft || payDraft.saving) return;
     const amt = parseMoney(payDraft.amountText);
@@ -978,7 +1003,7 @@ if (!isNative && 'serviceWorker' in navigator) window.addEventListener('load', (
   const had = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!had) return;
-    if (!draft && !payDraft) location.reload(); else toast('App updated – close and reopen it to use the new version.', 6000);
+    if (!draft && !payDraft && !openOverlays.length) location.reload(); else toast('App updated – close and reopen it to use the new version.', 6000);
   });
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
 });

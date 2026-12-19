@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build-apk
+  cancel-in-progress: false
+
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -38,14 +42,13 @@ jobs:
       - name: Android tweaks (keyboard, status bar, back button support)
         run: python3 scripts/patch-android.py
 
-      - name: Use the fixed signing key (so updates install over old versions)
+      - name: Version numbers
         run: |
-          mkdir -p ~/.android
-          cp debug.keystore ~/.android/debug.keystore
           VC=$(( $(date +%s) / 60 ))
           sed -i "s/versionCode 1/versionCode $VC/" android/app/build.gradle
           sed -i "s/versionName \"1.0\"/versionName \"1.0.${{ github.run_number }}\"/" android/app/build.gradle
-          grep -n "versionCode\|versionName" android/app/build.gradle
+          grep -q "versionCode $VC" android/app/build.gradle
+          grep -q "versionName \"1.0.${{ github.run_number }}\"" android/app/build.gradle
 
       - name: Build APK
         working-directory: android
@@ -53,8 +56,14 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
 
-      - name: Collect APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk SplitCamp.apk
+      - name: Check the APK is signed with the committed key
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          WANT=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | grep "SHA256:" | head -1 | sed 's/.*SHA256: *//')
+          GOT=$(keytool -printcert -jarfile "$APK" 2>/dev/null | grep "SHA256:" | head -1 | sed 's/.*SHA256: *//')
+          echo "keystore: $WANT"; echo "apk:      $GOT"
+          test -n "$WANT" && test "$WANT" = "$GOT"
+          cp "$APK" SplitCamp.apk
 
       - uses: actions/upload-artifact@v4
         with:
@@ -65,7 +74,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete latest --cleanup-tag --yes || true
-          gh release create latest SplitCamp.apk \
-            --title "SplitCamp (latest build)" \
-            --notes "Download SplitCamp.apk on your Android phone and open it to install. Build #${{ github.run_number }}."
+          NOTES="Download SplitCamp.apk on your Android phone and open it to install. Build #${{ github.run_number }}."
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest SplitCamp.apk --clobber
+            gh release edit latest --title "SplitCamp (latest build)" --notes "$NOTES"
+          else
+            gh release create latest SplitCamp.apk --title "SplitCamp (latest build)" --notes "$NOTES"
+          fi

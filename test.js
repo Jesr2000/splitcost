@@ -196,4 +196,12 @@ T('spare cents rotate between costs (not always the first person)', () => {
   }
   assert.strictEqual(firsts.size, 3);
 });
+T('stricter separators', () => {
+  assert.strictEqual(L.parseMoney('1,5,5'), null);
+  assert.strictEqual(L.parseMoney('1,,5'), null);
+  assert.strictEqual(L.parseMoney('1,234,567'), 123456700);
+  assert.strictEqual(L.parseMoney('12,5'), 1250);
+  assert.strictEqual(L.parseMoney('1,500'), 150000);
+  assert.ok(Object.is(L.parseMoney('-0'), 0));
+});
 console.log('ALL PASSED');
