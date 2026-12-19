@@ -204,4 +204,10 @@ T('stricter separators', () => {
   assert.strictEqual(L.parseMoney('1,500'), 150000);
   assert.ok(Object.is(L.parseMoney('-0'), 0));
 });
+T('spaces only as thousands separators', () => {
+  assert.strictEqual(L.parseMoney('1 500'), 150000);
+  assert.strictEqual(L.parseMoney('1 234 567,5'), 123456750);
+  assert.strictEqual(L.parseMoney('1 2 3'), null);
+  assert.strictEqual(L.parseMoney('12 34'), null);
+});
 console.log('ALL PASSED');

@@ -33,7 +33,12 @@
     return parseMoney1(str);
   }
   function parseMoney1(text) {
-    let s = String(text).trim().replace(/[\s\u00a0]/g, '');
+    let s = String(text).trim();
+    // spaces are only allowed as thousands separators: "1 500" yes, "1 2 3" no
+    if (/[\s\u00a0]/.test(s)) {
+      if (!/^-?\d{1,3}([\s\u00a0]\d{3})+([.,]\d+)?$/.test(s)) return null;
+      s = s.replace(/[\s\u00a0]/g, '');
+    }
     if (s === '') return null;
     let neg = false;
     if (s[0] === '-') { neg = true; s = s.slice(1); }

@@ -106,6 +106,7 @@ input,select{font:inherit;color:var(--ink);font-size:16px}
 .gbox .chip.on{background:var(--brand);border-color:var(--brand-fg);color:var(--brand-ink)}
 .gitem{padding:7px 2px;border-top:1px solid var(--line)}
 .gitem:first-of-type{border-top:0}
+.title.wrap{white-space:normal;overflow-wrap:anywhere}
 .chip{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gitem .grow,.sum .r span,.small,.big{overflow-wrap:anywhere}
 .sum .r{gap:10px}
@@ -172,10 +173,14 @@ let loadWarning = '';
   let raw = null;
   try { raw = localStorage.getItem(KEY); } catch (e) {}
   if (!raw) return;
-  try { db = normalizeDb(JSON.parse(raw)); }
+  let parsed;
+  try { parsed = JSON.parse(raw); if (!isObj(parsed) || !Array.isArray(parsed.events)) throw new Error('shape'); db = normalizeDb(parsed); }
   catch (e) {
-    try { localStorage.setItem(KEY + '.corrupt-' + Date.now(), raw); } catch (_) {}
-    loadWarning = 'Your saved data could not be read. A copy was kept (Menu → Export damaged data).';
+    try {
+      const have = Object.keys(localStorage).filter((k) => k.startsWith(KEY + '.corrupt-'));
+      if (!have.some((k) => localStorage.getItem(k) === raw)) localStorage.setItem(KEY + '.corrupt-' + Date.now(), raw);
+    } catch (_) {}
+    loadWarning = 'Your saved data could not be read. A copy was kept (Menu → Export damaged data copy).';
     db = { events: [] };
   }
 })();
@@ -399,7 +404,7 @@ function renderHome() {
     c.append(h('div', { class: 'card', style: 'padding:0' }, h('div', { class: 'row' },
       h('button', { class: 'tap grow', style: 'padding:14px', onclick: () => push('#/e/' + ev.id + '/' + (ev.people.length ? 'costs' : 'people')) },
         h('div', { class: 'title', style: 'font-size:17px' }, ev.name),
-        h('div', { class: 'small' }, ev.people.length + ' people · ' + active + ' active cost' + (active === 1 ? '' : 's') + ' · total ' + fmt(b.activeTotal)),
+        h('div', { class: 'small' }, ev.people.length + (ev.people.length === 1 ? ' person' : ' people') + ' · ' + active + ' active cost' + (active === 1 ? '' : 's') + ' · total ' + fmt(b.activeTotal)),
         h('div', { style: 'margin-top:6px' }, !ev.costs.length ? h('span', { class: 'pill' }, 'No costs yet') :
           b.ignored ? h('span', { class: 'pill warn' }, b.ignored + (b.ignored === 1 ? ' cost needs' : ' costs need') + ' fixing') :
           pending > 0 ? h('span', { class: 'pill warn' }, fmt(pending) + ' left to settle') : h('span', { class: 'pill pos' }, 'All settled'))),
@@ -599,11 +604,12 @@ let focusGroup = null;
 
 function renderCostForm(ev, cid) {
   if (!startDraft(ev, cid)) { replace('#/e/' + ev.id + '/costs'); return; }
+  { const ids = new Set(ev.people.map((q) => q.id)); draft.split = draft.split.filter((q) => ids.has(q.pid)); draft.groups.forEach((g) => (g.people = g.people.filter((q) => ids.has(q)))); rebalancePct(draft.split); if (!ids.has(draft.payer)) draft.payer = ev.people[0] ? ev.people[0].id : ''; }
   const leave = () => { draft = null; back('#/e/' + ev.id + '/costs'); };
   app.append(header(draft.id ? 'Edit cost' : 'Add cost', { back: leave }));
   const c = h('div', { class: 'content noNav' });
   c.append(
-    h('label', { class: 'field' }, h('span', {}, 'What was it for?'), h('input', { class: 'inp', placeholder: 'e.g. Groceries', value: draft.name, maxlength: 60, oninput: (e) => (draft.name = e.target.value) })),
+    h('label', { class: 'field' }, h('span', {}, 'What was it for?'), h('input', { class: 'inp', id: 'f-name', placeholder: 'e.g. Groceries', value: draft.name, maxlength: 60, oninput: (e) => (draft.name = e.target.value) })),
     h('label', { class: 'field' }, h('span', {}, 'Amount'), h('input', { class: 'inp', id: 'f-amount', inputmode: 'decimal', placeholder: '0', value: draft.amountText, oninput: (e) => { draft.amountText = e.target.value; refresh(ev); } }), h('div', { class: 'small', id: 'f-hint', style: 'margin:4px 2px 0;min-height:1.2em' })),
     h('label', { class: 'field' }, h('span', {}, 'Paid by'), h('select', { class: 'inp', id: 'f-payer', onchange: (e) => (draft.payer = e.target.value) },
       ev.people.length ? ev.people.map((p) => h('option', { value: p.id }, p.name)) : h('option', { value: '' }, 'Add a person below'))));
@@ -723,9 +729,10 @@ function validateDraft() {
   const dc = draftCost();
   const r = computeCost(dc);
   let msg = '', ok = false;
-  if (!ev_hasPayer()) msg = 'Choose who paid.';
+  if (!draft.name.trim()) msg = 'Give the cost a short name (for example Groceries).';
+  else if (!ev_hasPayer()) msg = 'Choose who paid.';
   else if (draft.amountText.trim() && parseMoney(draft.amountText) === null) msg = 'Can\'t read that amount. Use plain numbers like 1500 or 300+200 (up to 100 billion).';
-  else if (dc.amount <= 0) msg = 'Enter the amount.';
+  else if (dc.amount <= 0) msg = 'Enter an amount above 0.';
   else if (r.status === 'invalid') msg = 'Check the numbers: fixed amounts, percentages and shares must be plain numbers, not negative.';
   else if (r.status === 'group') msg = 'Tick who is concerned in every group that has items.';
   else if (r.status === 'overgroups') msg = 'The group items (' + fmt(r.groupTotal) + ') are more than the total (' + fmt(dc.amount) + ').';
@@ -810,7 +817,7 @@ function distTab(ev, c) {
     else {
       c.append(h('div', { class: 'small', style: 'margin:0 4px 10px' }, transfers.length + ' payment' + (transfers.length > 1 ? 's' : '') + ' settle everything. Tap “Paid” once a transfer is done to record it.'));
       transfers.forEach((t) => c.append(h('div', { class: 'card row' }, avatar(pname(ev, t.from)),
-        h('div', { class: 'grow' }, h('div', { class: 'title' }, pname(ev, t.from) + ' → ' + pname(ev, t.to)), h('div', { class: 'big' }, fmt(t.amount))),
+        h('div', { class: 'grow' }, h('div', { class: 'title wrap' }, pname(ev, t.from) + ' → ' + pname(ev, t.to)), h('div', { class: 'big' }, fmt(t.amount))),
         h('button', { class: 'btn ghost', onclick: () => { payPrefill = { from: t.from, to: t.to, amount: t.amount }; push('#/e/' + ev.id + '/pay/new'); } }, 'Paid'))));
     }
   }
@@ -907,7 +914,7 @@ function buildSummaryPdf(ev) {
       const gt = needsUni(gtxt) ? [fit(gtxt, 175)] : doc.splitTextToSize(gtxt, R - M - 4);
       need(gt.length * 4.2 + 2); font(8.5, false, [80, 92, 85]); gt.forEach((w) => { doc.text(w, M + 3, y); y += 4.2; });
     });
-    y += 2.5; doc.setDrawColor(228, 224, 212); doc.setLineWidth(0.15); doc.line(M, y - 1.5, R, y - 1.5);
+    y += 1.5; doc.setDrawColor(228, 224, 212); doc.setLineWidth(0.15); doc.line(M, y, R, y); y += 5.5;
   });
 
   if (ev.payments.length) {
@@ -943,7 +950,7 @@ function payTab(ev, c) {
     h('div', { style: 'opacity:.9;font-size:13px' }, list.length + ' payment' + (list.length === 1 ? '' : 's'))));
   if (!list.length) c.append(h('div', { class: 'empty' }, h('div', { class: 'emoji' }, '💸'), 'Record who paid who here, and the distribution updates automatically.'));
   list.forEach((p) => c.append(h('button', { class: 'card row tap', onclick: () => push('#/e/' + ev.id + '/pay/' + p.id) }, avatar(pname(ev, p.from)),
-    h('div', { class: 'grow' }, h('div', { class: 'title' }, pname(ev, p.from) + ' → ' + pname(ev, p.to)), h('div', { class: 'small' }, (p.date || '') + (p.note ? ' · ' + p.note : ''))),
+    h('div', { class: 'grow' }, h('div', { class: 'title wrap' }, pname(ev, p.from) + ' → ' + pname(ev, p.to)), h('div', { class: 'small' }, (p.date || '') + (p.note ? ' · ' + p.note : ''))),
     h('div', { class: 'big' }, fmt(p.amount)))));
   if (ev.people.length >= 2) app.append(h('button', { class: 'fab', onclick: () => { payPrefill = null; push('#/e/' + ev.id + '/pay/new'); } }, icon('plus'), 'Add payment'));
   else c.prepend(h('div', { class: 'banner' }, 'Add at least two people to record payments.'));
@@ -959,7 +966,8 @@ function renderPayForm(ev, pid) {
     } else {
       const p = ev.payments.find((x) => x.id === pid);
       if (!p) { replace('#/e/' + ev.id + '/pay'); return; }
-      payDraft = { key, id: p.id, from: p.from, to: p.to, amountText: String(p.amount / 100), note: p.note || '', date: p.date || today(), created: p.created };
+      const okp = new Set(ev.people.map((q) => q.id));
+      payDraft = { key, id: p.id, from: okp.has(p.from) ? p.from : ev.people[0].id, to: okp.has(p.to) ? p.to : ev.people[1].id, amountText: String(p.amount / 100), note: p.note || '', date: p.date || today(), created: p.created };
     }
   }
   const leave = () => { payDraft = null; back('#/e/' + ev.id + '/pay'); };
@@ -991,7 +999,7 @@ function renderPayForm(ev, pid) {
     let m = '';
     if (payDraft.from === payDraft.to) m = 'Choose two different people.';
     else if (payDraft.amountText.trim() && amt === null) m = 'Can\'t read that amount. Use plain numbers like 1500.';
-    else if (!amt || amt <= 0) m = 'Enter the amount.';
+    else if (!amt || amt <= 0) m = 'Enter an amount above 0.';
     msgEl.textContent = m; saveBtn.disabled = !!m;
   }
   app.append(c, h('div', { class: 'footer' }, h('button', { class: 'btn ghost', onclick: leave }, 'Cancel'), saveBtn));
