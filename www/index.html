@@ -84,6 +84,7 @@ input,select{font:inherit;color:var(--ink);font-size:16px}
 .sum{background:var(--brand-soft);border-radius:14px;padding:12px 14px;margin-top:10px}
 .sum .r{display:flex;justify-content:space-between;font-size:14px;padding:2px 0;font-variant-numeric:tabular-nums}
 .msg{margin-top:8px;font-weight:650;font-size:14px}
+.footmsg{position:absolute;left:0;right:0;bottom:100%;background:#fdecea;color:#8a1f17;font-size:13px;padding:6px 14px;display:none;border-top:1px solid var(--line)}
 .footer{position:absolute;left:0;right:0;bottom:0;padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line);display:flex;gap:10px;z-index:6}
 .footer .btn{flex:1}
 .overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center;z-index:50;animation:fade .15s}
@@ -609,7 +610,7 @@ function renderCostForm(ev, cid) {
   app.append(header(draft.id ? 'Edit cost' : 'Add cost', { back: leave }));
   const c = h('div', { class: 'content noNav' });
   c.append(
-    h('label', { class: 'field' }, h('span', {}, 'What was it for?'), h('input', { class: 'inp', id: 'f-name', placeholder: 'e.g. Groceries', value: draft.name, maxlength: 60, oninput: (e) => (draft.name = e.target.value) })),
+    h('label', { class: 'field' }, h('span', {}, 'What was it for?'), h('input', { class: 'inp', id: 'f-name', placeholder: 'e.g. Groceries', value: draft.name, maxlength: 60, oninput: (e) => { draft.name = e.target.value; refresh(ev); } })),
     h('label', { class: 'field' }, h('span', {}, 'Amount'), h('input', { class: 'inp', id: 'f-amount', inputmode: 'decimal', placeholder: '0', value: draft.amountText, oninput: (e) => { draft.amountText = e.target.value; refresh(ev); } }), h('div', { class: 'small', id: 'f-hint', style: 'margin:4px 2px 0;min-height:1.2em' })),
     h('label', { class: 'field' }, h('span', {}, 'Paid by'), h('select', { class: 'inp', id: 'f-payer', onchange: (e) => (draft.payer = e.target.value) },
       ev.people.length ? ev.people.map((p) => h('option', { value: p.id }, p.name)) : h('option', { value: '' }, 'Add a person below'))));
@@ -643,7 +644,7 @@ function renderCostForm(ev, cid) {
       if (await confirmBox('Delete this cost?', 'This cannot be undone.', 'Delete', true)) { if (!draft) return; const did = draft.id; if (mutate(() => { ev.costs = ev.costs.filter((x) => x.id !== did); })) leave(); }
     } }, 'Delete cost'));
 
-  app.append(c, h('div', { class: 'footer' }, h('button', { class: 'btn ghost', onclick: leave }, 'Cancel'), h('button', { class: 'btn', id: 'f-save', onclick: () => saveCost(ev, leave) }, draft.id ? 'Save changes' : 'Save cost')));
+  app.append(c, h('div', { class: 'footer' }, h('button', { class: 'btn ghost', onclick: leave }, 'Cancel'), h('button', { class: 'btn', id: 'f-save', onclick: () => saveCost(ev, leave) }, draft.id ? 'Save changes' : 'Save cost'), h('div', { class: 'footmsg', id: 'f-foot' })));
   refresh(ev);
   if (focusGroup !== null) { const i = document.getElementById('gn-' + focusGroup); if (i) i.focus(); focusGroup = null; }
 }
@@ -768,6 +769,7 @@ function refresh(ev) {
     r.groupTotal && ok ? h('div', { style: 'margin-top:10px;border-top:1px solid var(--line);padding-top:8px' }, h('div', { class: 'small', style: 'margin-bottom:4px' }, 'Everyone\'s total for this cost'),
       Object.keys(r.shares).filter((pid) => r.shares[pid] > 0).map((pid) => h('div', { class: 'r' }, h('span', {}, pname(ev, pid)), h('b', {}, fmt(r.shares[pid]))))) : null].filter(Boolean));
   const sv = document.getElementById('f-save'); if (sv) sv.disabled = !ok;
+  const ft = document.getElementById('f-foot'); if (ft) { ft.textContent = ok ? '' : msg; ft.style.display = ok ? 'none' : 'block'; }
   const hint = document.getElementById('f-hint');
   if (hint) {
     const t = draft.amountText.trim(), v = t ? parseMoney(t) : null;
@@ -878,9 +880,9 @@ function buildSummaryPdf(ev) {
   const notCounted = ev.costs.filter((x) => !x.done && !computeCost(x).ok);
   const active = ev.costs.filter((x) => !x.done && computeCost(x).ok), doneC = ev.costs.filter((x) => x.done);
   font(11, true); doc.text('Total of active costs: ' + fmt(b.activeTotal), M, y);
-  font(10, false, [107, 117, 111]); doc.text(ev.people.length + ' people  -  ' + active.length + (active.length === 1 ? ' cost' : ' costs') + ' counted' + (doneC.length ? '  -  ' + doneC.length + ' marked done' : ''), R, y, { align: 'right' }); y += 4;
+  font(10, false, [107, 117, 111]); doc.text(ev.people.length + (ev.people.length === 1 ? ' person' : ' people') + '  -  ' + active.length + (active.length === 1 ? ' cost' : ' costs') + ' counted' + (doneC.length ? '  -  ' + doneC.length + ' marked done' : ''), R, y, { align: 'right' }); y += 4;
   if (notCounted.length) { y += 5; font(9, true, [169, 106, 0]); doc.text('Not counted (split does not add up): ' + fit(notCounted.map((x) => x.name).join(', '), 150), M, y); y += 1; }
-  const h1 = (t) => { need(24); y += 8; font(13, true, [47, 111, 78]); doc.text(t, M, y); y += 2; doc.setDrawColor(47, 111, 78); doc.setLineWidth(0.4); doc.line(M, y, R, y); y += 6; };
+  const h1 = (t) => { need(36); y += 8; font(13, true, [47, 111, 78]); doc.text(t, M, y); y += 2; doc.setDrawColor(47, 111, 78); doc.setLineWidth(0.4); doc.line(M, y, R, y); y += 6; };
   const head = (cols) => { need(14); doc.setFillColor(237, 242, 238); doc.rect(M, y - 4.5, R - M, 7, 'F'); font(9, true, [80, 92, 85]); cols.forEach((c) => doc.text(c.t, c.x, y, { align: c.a || 'left' })); y += 7; };
   const line = (cols, rgb, bold) => { need(8); font(10, bold, rgb); cols.forEach((c) => doc.text(c.t, c.x, y, { align: c.a || 'left' })); y += 6; doc.setDrawColor(228, 224, 212); doc.setLineWidth(0.15); doc.line(M, y - 3.8, R, y - 3.8); };
 
@@ -904,7 +906,7 @@ function buildSummaryPdf(ev) {
     const order = x.split.map((q) => q.pid).concat(Object.keys(r.shares).filter((k) => !x.split.some((q) => q.pid === k) && r.shares[k] > 0));
     const detail = order.map((k) => pn(ev, k) + ' ' + fmt(r.shares[k] || 0)).join('   |   ');
     const wrapped = needsUni(detail) ? detail.split('   |   ').reduce((acc, part) => { const last = acc[acc.length - 1]; if (last !== undefined && (last + '   |   ' + part).length < 85) acc[acc.length - 1] = last + '   |   ' + part; else acc.push(part); return acc; }, []) : doc.splitTextToSize(detail, R - M - 4);
-    need(10 + wrapped.length * 4.5);
+    need(10 + wrapped.length * 4.5 + (x.groups || []).length * 8);
     font(10.5, true); doc.text(fit(x.name, 110), M, y); doc.text(fmt(x.amount), R, y, { align: 'right' }); y += 4.6;
     const involved = new Set(x.split.map((q) => q.pid).concat((x.groups || []).reduce((a, g) => a.concat(g.people), []))).size;
     font(8.5, false, [107, 117, 111]); doc.text('Paid by ' + pn(ev, x.payer) + '  -  ' + involved + (involved === 1 ? ' person' : ' people') + (x.split.length ? ', ' + ((x.groups || []).length ? 'rest ' : '') + 'split ' + how + (nf && how !== 'fixed amounts' ? ' (' + nf + ' fixed)' : '') : ', all items grouped'), M, y); y += 4.6;
@@ -970,6 +972,7 @@ function renderPayForm(ev, pid) {
       payDraft = { key, id: p.id, from: okp.has(p.from) ? p.from : ev.people[0].id, to: okp.has(p.to) ? p.to : ev.people[1].id, amountText: String(p.amount / 100), note: p.note || '', date: p.date || today(), created: p.created };
     }
   }
+  { const okp = new Set(ev.people.map((q) => q.id)); if (!okp.has(payDraft.from)) payDraft.from = ev.people[0].id; if (!okp.has(payDraft.to)) payDraft.to = ev.people[1].id; }
   const leave = () => { payDraft = null; back('#/e/' + ev.id + '/pay'); };
   app.append(header(payDraft.id ? 'Edit payment' : 'Add payment', { back: leave }));
   const sel = (id, label, field) => h('label', { class: 'field' }, h('span', {}, label),

@@ -61,6 +61,11 @@ jobs:
           APK=android/app/build/outputs/apk/debug/app-debug.apk
           WANT=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | grep "SHA256:" | head -1 | sed 's/.*SHA256: *//')
           GOT=$(keytool -printcert -jarfile "$APK" 2>/dev/null | grep "SHA256:" | head -1 | sed 's/.*SHA256: *//')
+          if [ -z "$GOT" ]; then
+            AS=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)
+            HEX=$("$AS" verify --print-certs "$APK" | grep "certificate SHA-256 digest" | head -1 | sed 's/.*: *//')
+            GOT=$(echo "$HEX" | tr a-f A-F | sed 's/../&:/g; s/:$//')
+          fi
           echo "keystore: $WANT"; echo "apk:      $GOT"
           test -n "$WANT" && test "$WANT" = "$GOT"
           cp "$APK" SplitCamp.apk
