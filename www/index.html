@@ -106,6 +106,12 @@ input,select{font:inherit;color:var(--ink);font-size:16px}
 .gbox .chip.on{background:var(--brand);border-color:var(--brand);color:var(--brand-ink)}
 .gitem{padding:7px 2px;border-top:1px solid var(--line)}
 .gitem:first-of-type{border-top:0}
+.chip{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gitem .grow,.sum .r span,.small,.big{overflow-wrap:anywhere}
+.sum .r{gap:10px}
+.toast{pointer-events:none}
+.install,.banner{overflow-wrap:anywhere}
+@media (max-width:350px){.srow .l2{margin-left:0}.sval{width:76px}}
 .btnrow{display:flex;gap:10px;margin-top:6px}.btnrow .btn{flex:1}
 svg{display:block}
 </style>
@@ -121,17 +127,81 @@ const { parseMoney, computeCost, computeBalances, settle, rebalancePct } = SC_;
 
 /* ---------- storage ---------- */
 const KEY = 'splitcamp.v1';
-let db = { events: [] };
-try { const raw = localStorage.getItem(KEY); if (raw) db = JSON.parse(raw); if (!db.events) db.events = []; } catch (e) { db = { events: [] }; }
-function save() { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { toast('Could not save – storage full?'); } }
-try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
 const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
+const num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
+const safeId = (v) => { const t = String(v === null || v === undefined ? '' : v).replace(/[^\w-]/g, '_').slice(0, 40); return t || uid(); };
+const str = (v, max, d) => (v === null || v === undefined ? d : String(v).slice(0, max));
+const cents = (v) => Math.max(0, Math.min(Math.round(num(v, 0)), SC_.MAX_UNITS * 100));
+const arr = (x) => (Array.isArray(x) ? x : []);
+const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
+/* Make any loaded / imported data safe: right shapes, safe ids, finite numbers. */
+function normalizeDb(raw) {
+  const out = { events: [] };
+  const seen = new Set();
+  arr(raw && raw.events).forEach((e) => {
+    if (!isObj(e)) return;
+    let id = safeId(e.id); if (seen.has(id)) id = uid(); seen.add(id);
+    const pset = new Set(); const people = [];
+    arr(e.people).forEach((p) => { if (!isObj(p)) return; const pid = safeId(p.id); if (pset.has(pid)) return; pset.add(pid); people.push({ id: pid, name: str(p.name, 60, '?') || '?' }); });
+    const cset = new Set();
+    const costs = arr(e.costs).filter(isObj).map((c) => {
+      let cid = safeId(c.id); if (cset.has(cid)) cid = uid(); cset.add(cid);
+      return { id: cid, name: str(c.name, 60, 'Cost'), amount: cents(c.amount), payer: safeId(c.payer), done: !!c.done, created: num(c.created, Date.now()),
+        groups: arr(c.groups).filter(isObj).map((g) => ({ id: safeId(g.id), people: arr(g.people).map(safeId),
+          items: arr(g.items).filter(isObj).map((i) => ({ id: safeId(i.id), name: str(i.name, 50, ''), amount: cents(i.amount) })) })),
+        split: arr(c.split).filter(isObj).map((x) => ({ pid: safeId(x.pid), type: ['fix', 'pct', 'share'].includes(x.type) ? x.type : 'pct', value: num(x.value, 0), manual: !!x.manual })) };
+    });
+    const payments = arr(e.payments).filter(isObj).map((q) => ({ id: safeId(q.id), from: safeId(q.from), to: safeId(q.to), amount: cents(q.amount), note: str(q.note, 80, ''),
+      date: typeof q.date === 'string' ? q.date.slice(0, 10) : '', created: num(q.created, Date.now()) }));
+    out.events.push({ id, name: str(e.name, 60, 'Event') || 'Event', created: num(e.created, Date.now()), people, costs, payments, lastPayer: e.lastPayer ? safeId(e.lastPayer) : null });
+  });
+  return out;
+}
+let db = { events: [] };
+let loadWarning = '';
+(function load() {
+  let raw = null;
+  try { raw = localStorage.getItem(KEY); } catch (e) {}
+  if (!raw) return;
+  try { db = normalizeDb(JSON.parse(raw)); }
+  catch (e) {
+    try { localStorage.setItem(KEY + '.corrupt-' + Date.now(), raw); } catch (_) {}
+    loadWarning = 'Your saved data could not be read. A copy was kept (Menu → Export damaged data).';
+    db = { events: [] };
+  }
+})();
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(db)); return true; }
+  catch (e) { toast('Could not save – the phone storage may be full or blocked. Export a backup now!', 8000); return false; }
+}
+// keep several open windows/tabs in sync instead of overwriting each other
+window.addEventListener('storage', (e) => {
+  if (e.key !== KEY || !e.newValue) return;
+  try { db = normalizeDb(JSON.parse(e.newValue)); render(); } catch (_) {}
+});
+try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
 const getEvent = (id) => db.events.find((e) => e.id === id);
 
 /* ---------- native (Android app) helpers ---------- */
 const CAPJS = window.Capacitor;
 const isNative = !!(CAPJS && CAPJS.isNativePlatform && CAPJS.isNativePlatform());
 async function nativeShare(opts) { await CAPJS.Plugins.Share.share(opts); }
+const openOverlays = [];
+function closeOverlays() { while (openOverlays.length) openOverlays.pop()(undefined); }
+if (isNative && CAPJS.Plugins && CAPJS.Plugins.App) {
+  // Android back button: close a dialog, else go back a screen, else leave the app
+  CAPJS.Plugins.App.addListener('backButton', () => {
+    if (openOverlays.length) { closeOverlays(); return; }
+    if (history.state && history.state.app) history.back();
+    else if (parseRoute().name !== 'home') replace('#/');
+    else CAPJS.Plugins.App.exitApp();
+  });
+}
+// keep the field you are typing in visible above the keyboard
+document.addEventListener('focusin', (e) => {
+  const t = e.target;
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT') && t.closest && t.closest('.content')) setTimeout(() => { try { t.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (_) {} }, 320);
+});
 
 /* ---------- helpers ---------- */
 function h(tag, attrs, ...kids) {
@@ -185,27 +255,27 @@ const fmtPct = (v) => String(Math.round((Number(v) || 0) * 100) / 100);
 const COLORS = ['#2f6f4e', '#c2572b', '#3b6ea8', '#8a4fa0', '#b08a1d', '#2a8c8c', '#c0392b', '#5a6b2c', '#7a5a45', '#3d5a80'];
 function avatar(name) {
   let n = 0; for (const ch of name) n = (n * 31 + ch.charCodeAt(0)) >>> 0;
-  return h('div', { class: 'avatar', style: 'background:' + COLORS[n % COLORS.length] }, (name.trim()[0] || '?').toUpperCase());
+  return h('div', { class: 'avatar', style: 'background:' + COLORS[n % COLORS.length] }, (Array.from(name.trim())[0] || '?').toUpperCase());
 }
 const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const pname = (ev, id) => { const p = ev.people.find((x) => x.id === id); return p ? p.name : 'Unknown'; };
 
 let toastEl = null, toastT = 0;
-function toast(msg) {
+function toast(msg, ms) {
   if (toastEl) toastEl.remove();
   toastEl = h('div', { class: 'toast' }, msg);
   document.body.append(toastEl);
-  clearTimeout(toastT); toastT = setTimeout(() => toastEl && toastEl.remove(), 2600);
+  clearTimeout(toastT); toastT = setTimeout(() => toastEl && toastEl.remove(), ms || 2600);
 }
 
 /* ---------- dialogs ---------- */
 function openSheet(build) {
   return new Promise((resolve) => {
-    const close = (v) => { ov.remove(); resolve(v); };
+    const close = (v) => { const k = openOverlays.indexOf(close); if (k >= 0) openOverlays.splice(k, 1); ov.remove(); resolve(v); };
     const sheet = h('div', { class: 'sheet' });
     const ov = h('div', { class: 'overlay', onclick: (e) => { if (e.target === ov) close(undefined); } }, sheet);
     build(sheet, close);
-    document.body.append(ov);
+    document.body.append(ov); openOverlays.push(close);
     const i = sheet.querySelector('input'); if (i) setTimeout(() => { i.focus(); i.select && i.select(); }, 60);
   });
 }
@@ -214,9 +284,10 @@ const confirmBox = (title, message, ok, danger) => openSheet((s, close) => s.app
   h('div', { class: 'acts' }, h('button', { class: 'btn ghost', onclick: () => close(false) }, 'Cancel'),
     h('button', { class: 'btn' + (danger ? ' danger' : ''), onclick: () => close(true) }, ok || 'OK'))));
 const promptBox = (title, value, ok, placeholder) => openSheet((s, close) => {
-  const inp = h('input', { class: 'inp', value: value || '', placeholder: placeholder || '', maxlength: 60, onkeydown: (e) => { if (e.key === 'Enter') close(inp.value.trim() || undefined); } });
+  const submit = () => { const v = inp.value.trim(); if (!v) { toast('Please type a name first'); inp.focus(); return; } close(v); };
+  const inp = h('input', { class: 'inp', value: value || '', placeholder: placeholder || '', maxlength: 60, onkeydown: (e) => { if (e.key === 'Enter') submit(); } });
   s.append(h('h3', {}, title), inp, h('div', { class: 'acts' }, h('button', { class: 'btn ghost', onclick: () => close(undefined) }, 'Cancel'),
-    h('button', { class: 'btn', onclick: () => close(inp.value.trim() || undefined) }, ok || 'Save')));
+    h('button', { class: 'btn', onclick: submit }, ok || 'Save')));
 });
 const actionSheet = (items) => openSheet((s, close) => items.forEach((it) =>
   s.append(h('button', { class: 'item' + (it.danger ? ' neg' : ''), onclick: () => close(it.id) }, it.icon ? icon(it.icon, 22) : null, it.label))));
@@ -230,7 +301,8 @@ function parseRoute() {
 function push(hash) { history.pushState({ app: 1 }, '', hash); render(); }
 function replace(hash) { history.replaceState(history.state, '', hash); render(); }
 function back(fallback) { if (history.state && history.state.app) history.back(); else replace(fallback); }
-window.addEventListener('popstate', () => render());
+let restoreNext = false;
+window.addEventListener('popstate', () => { closeOverlays(); restoreNext = true; render(); });
 
 /* ---------- view state ---------- */
 let distSub = 'overall';
@@ -244,11 +316,17 @@ const isStandalone = () => window.matchMedia('(display-mode: standalone)').match
 /* ---------- render ---------- */
 const app = document.getElementById('app');
 let lastKey = '';
+const scrollMem = {};
 function render() {
   const r = parseRoute();
+  // a form's unsaved draft only lives while its screen is open
+  if (!(r.name === 'event' && r.tab === 'costs' && r.sub)) draft = null;
+  if (!(r.name === 'event' && r.tab === 'pay' && r.sub)) payDraft = null;
   const key = JSON.stringify(r) + distSub;
   const prev = app.querySelector('.content');
-  const st = prev && key === lastKey ? prev.scrollTop : 0;
+  if (prev) scrollMem[lastKey] = prev.scrollTop;
+  const st = key === lastKey ? (prev ? prev.scrollTop : 0) : (restoreNext ? scrollMem[key] || 0 : 0);
+  restoreNext = false;
   lastKey = key;
   app.replaceChildren();
   try {
@@ -260,15 +338,29 @@ function render() {
       else if (r.tab === 'pay' && r.sub) renderPayForm(ev, r.sub);
       else renderEvent(ev, r.tab);
     }
-  } catch (err) { app.append(h('div', { class: 'content' }, h('div', { class: 'card' }, 'Something went wrong: ' + err.message))); console.error(err); }
+  } catch (err) { console.error(err); renderCrash(err); }
   const c = app.querySelector('.content'); if (c && st) c.scrollTop = st;
+}
+
+function renderCrash(err) {
+  app.replaceChildren(header('SplitCamp'), h('div', { class: 'content noNav' }, h('div', { class: 'card' },
+    h('div', { class: 'title', style: 'white-space:normal' }, 'Something went wrong'),
+    h('div', { class: 'small', style: 'margin:6px 0 12px' }, String(err && err.message || err) + '. Your data is still stored on this phone.'),
+    h('div', { class: 'btnrow', style: 'flex-direction:column' },
+      h('button', { class: 'btn', onclick: () => { replace('#/'); } }, 'Go to the home screen'),
+      h('button', { class: 'btn ghost', onclick: () => { let raw = ''; try { raw = localStorage.getItem(KEY) || ''; } catch (_) {} exportText('splitcamp-data-' + today() + '.json', raw || JSON.stringify(db), 'application/json'); } }, 'Export my data'),
+      h('button', { class: 'btn danger', onclick: async () => {
+        if (!(await confirmBox('Reset the app?', 'Your current data is kept as a hidden copy, then the app starts empty.', 'Reset', true))) return;
+        try { const raw = localStorage.getItem(KEY); if (raw) localStorage.setItem(KEY + '.corrupt-' + Date.now(), raw); localStorage.removeItem(KEY); } catch (_) {}
+        db = { events: [] }; replace('#/');
+      } }, 'Reset the app')))));
 }
 
 function header(title, opts) {
   opts = opts || {};
   return h('div', { class: 'header' },
     opts.back ? h('button', { class: 'hbtn', onclick: opts.back, 'aria-label': 'Back' }, icon('back')) : null,
-    h('h1', { onclick: opts.titleClick }, title, opts.sub ? h('span', { class: 'sub' }, opts.sub) : null),
+    h('h1', {}, title, opts.sub ? h('span', { class: 'sub' }, opts.sub) : null),
     opts.actions || null);
 }
 
@@ -292,6 +384,7 @@ function renderHome() {
         h('div', { class: 'title', style: 'font-size:17px' }, ev.name),
         h('div', { class: 'small' }, ev.people.length + ' people · ' + active + ' active cost' + (active === 1 ? '' : 's') + ' · total ' + fmt(b.activeTotal)),
         h('div', { style: 'margin-top:6px' }, !ev.costs.length ? h('span', { class: 'pill' }, 'No costs yet') :
+          b.ignored ? h('span', { class: 'pill warn' }, b.ignored + (b.ignored === 1 ? ' cost needs' : ' costs need') + ' fixing') :
           pending > 0 ? h('span', { class: 'pill warn' }, fmt(pending) + ' left to settle') : h('span', { class: 'pill pos' }, 'All settled'))),
       h('button', { class: 'icon-btn', style: 'margin-right:6px', 'aria-label': 'Event options', onclick: () => eventMenu(ev, false) }, icon('dots', 22)))));
   });
@@ -301,7 +394,7 @@ async function newEvent() {
   const name = await promptBox('New event', '', 'Create', 'e.g. Camping 22/07');
   if (!name) return;
   const ev = { id: uid(), name, created: Date.now(), people: [], costs: [], payments: [], lastPayer: null };
-  db.events.push(ev); save();
+  db.events.push(ev); if (!save()) { db.events.pop(); return; }
   push('#/e/' + ev.id + '/people');
   toast('Now add the people taking part');
 }
@@ -311,35 +404,50 @@ async function eventMenu(ev, inside) {
   if (a === 'delete') {
     if (await confirmBox('Delete "' + ev.name + '"?', 'All its people, costs and payments will be deleted. This cannot be undone.', 'Delete', true)) {
       db.events = db.events.filter((x) => x.id !== ev.id); save();
-      if (inside) replace('#/'); else render();
+      if (inside) back('#/'); else render();
     }
   }
 }
+async function exportText(fname, text, mime) {
+  if (isNative) {
+    try {
+      const w = await CAPJS.Plugins.Filesystem.writeFile({ path: fname, data: text, directory: 'CACHE', encoding: 'utf8' });
+      await nativeShare({ title: fname, url: w.uri, dialogTitle: 'Save or send this file' });
+    } catch (e) { if (!/cancel|dismiss/i.test(String(e && e.message))) toast('Could not export the file'); }
+    return;
+  }
+  const url = URL.createObjectURL(new Blob([text], { type: mime || 'text/plain' }));
+  const link = h('a', { href: url, download: fname }); document.body.append(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+const storedKeys = (prefix) => { try { return Object.keys(localStorage).filter((k) => k.startsWith(prefix)).sort(); } catch (_) { return []; } };
 async function homeMenu() {
-  const a = await actionSheet([{ id: 'export', label: 'Export backup', icon: 'share' }, { id: 'import', label: 'Import backup', icon: 'plus' }]);
-  if (a === 'export') {
-    const fname = 'splitcamp-backup-' + today() + '.json';
-    if (isNative) {
-      try {
-        const w = await CAPJS.Plugins.Filesystem.writeFile({ path: fname, data: JSON.stringify(db, null, 1), directory: 'CACHE', encoding: 'utf8' });
-        await nativeShare({ title: fname, url: w.uri, dialogTitle: 'Save or send backup' });
-      } catch (e) { if (!/cancel/i.test(String(e && e.message))) toast('Could not export backup'); }
-      return;
-    }
-    const blob = new Blob([JSON.stringify(db, null, 1)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = h('a', { href: url, download: 'splitcamp-backup-' + today() + '.json' }); document.body.append(link); link.click(); link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  const damaged = storedKeys(KEY + '.corrupt-'), hasUndo = !!(() => { try { return localStorage.getItem(KEY + '.before-import'); } catch (_) { return null; } })();
+  const items = [{ id: 'export', label: 'Export backup', icon: 'share' }, { id: 'import', label: 'Import backup', icon: 'plus' }];
+  if (hasUndo) items.push({ id: 'undo', label: 'Undo last import', icon: 'back' });
+  if (damaged.length) items.push({ id: 'damaged', label: 'Export damaged data copy', icon: 'share' });
+  const a = await actionSheet(items);
+  if (a === 'export') exportText('splitcamp-backup-' + today() + '.json', JSON.stringify(db, null, 1), 'application/json');
+  if (a === 'damaged') { try { exportText('splitcamp-damaged-data.txt', localStorage.getItem(damaged[damaged.length - 1]) || '', 'text/plain'); } catch (_) { toast('Could not read the copy'); } }
+  if (a === 'undo') {
+    if (!(await confirmBox('Undo the last import?', 'Your data goes back to how it was just before you imported.', 'Undo'))) return;
+    try { db = normalizeDb(JSON.parse(localStorage.getItem(KEY + '.before-import'))); if (save()) { localStorage.removeItem(KEY + '.before-import'); render(); toast('Import undone'); } } catch (_) { toast('Could not undo'); }
   }
   if (a === 'import') {
-    const inp = h('input', { type: 'file', accept: '.json,application/json', style: 'display:none' });
+    const inp = h('input', { type: 'file', accept: '*/*', style: 'display:none' });
     inp.onchange = async () => {
       try {
-        const data = JSON.parse(await inp.files[0].text());
-        if (!data || !Array.isArray(data.events)) throw new Error('bad');
-        if (!(await confirmBox('Import ' + data.events.length + ' event(s)?', 'Events with the same id are replaced, others are added.', 'Import'))) return;
+        const file = inp.files && inp.files[0]; if (!file) return;
+        if (file.size > 25e6) throw new Error('big');
+        const data = normalizeDb(JSON.parse(await file.text()));
+        if (!data.events.length) throw new Error('empty');
+        const repl = data.events.filter((e) => getEvent(e.id)), fresh = data.events.length - repl.length;
+        const msg = fresh + ' new event' + (fresh === 1 ? '' : 's') + (repl.length ? '. ' + repl.length + ' event' + (repl.length === 1 ? '' : 's') + ' on this phone will be replaced by the version in the file (' + repl.slice(0, 4).map((e) => e.name).join(', ') + (repl.length > 4 ? ', …' : '') + ')' : '') + '. A copy of your current data is kept so you can undo.';
+        if (!(await confirmBox('Import ' + data.events.length + ' event' + (data.events.length === 1 ? '' : 's') + '?', msg, 'Import'))) return;
+        try { localStorage.setItem(KEY + '.before-import', JSON.stringify(db)); } catch (_) {}
+        const before = db.events.slice();
         data.events.forEach((e) => { const i = db.events.findIndex((x) => x.id === e.id); if (i >= 0) db.events[i] = e; else db.events.push(e); });
-        save(); render(); toast('Backup imported');
+        if (save()) { render(); toast('Backup imported'); } else db.events = before;
       } catch (e) { toast('That file is not a SplitCamp backup'); }
     };
     document.body.append(inp); inp.click(); setTimeout(() => inp.remove(), 60000);
@@ -349,7 +457,7 @@ async function homeMenu() {
 /* ---------- EVENT ---------- */
 function renderEvent(ev, tab) {
   if (!['people', 'costs', 'dist', 'pay'].includes(tab)) tab = 'costs';
-  app.append(header(ev.name, { back: () => back('#/'), titleClick: () => eventMenu(ev, true),
+  app.append(header(ev.name, { back: () => back('#/'),
     actions: h('button', { class: 'hbtn', 'aria-label': 'Event options', onclick: () => eventMenu(ev, true) }, icon('dots')) }));
   const c = h('div', { class: 'content' });
   app.append(c);
@@ -364,9 +472,9 @@ function renderEvent(ev, tab) {
 /* people */
 function addPerson(ev, name) {
   name = (name || '').trim();
-  if (!name) return null;
+  if (!name) { toast('Type a name first'); return null; }
   if (ev.people.some((p) => p.name.toLowerCase() === name.toLowerCase())) { toast(name + ' is already in this event'); return null; }
-  const p = { id: uid(), name }; ev.people.push(p); save(); return p;
+  const p = { id: uid(), name }; ev.people.push(p); if (!save()) { ev.people.pop(); return null; } return p;
 }
 function peopleTab(ev, c) {
   const inp = h('input', { class: 'inp', placeholder: 'Add a person', maxlength: 40, enterkeyhint: 'done' });
@@ -379,7 +487,7 @@ function peopleTab(ev, c) {
     h('div', { class: 'chips' }, known.map((n) => h('button', { class: 'chip', onclick: () => { addPerson(ev, n); render(); } }, '+ ' + n)),
       known.length > 1 ? h('button', { class: 'chip', style: 'background:var(--brand);color:var(--brand-ink)', onclick: () => { known.forEach((n) => addPerson(ev, n)); render(); } }, 'Add all') : null));
   if (!ev.people.length && !known.length) c.append(h('div', { class: 'empty' }, h('div', { class: 'emoji' }, '👥'), 'Add the people sharing costs in this event.'));
-  const bal = {}; computeBalances(ev).rows.forEach((r) => (bal[r.id] = r));
+  const bal = Object.create(null); computeBalances(ev).rows.forEach((r) => (bal[r.id] = r));
   ev.people.forEach((p) => c.append(h('div', { class: 'card row' }, avatar(p.name), h('div', { class: 'grow' }, h('div', { class: 'title' }, p.name),
     h('div', { class: 'small' }, 'Paid ' + fmt(bal[p.id].paid) + ' · share ' + fmt(bal[p.id].share))),
     h('button', { class: 'icon-btn', 'aria-label': 'Remove ' + p.name, onclick: () => removePerson(ev, p) }, icon('trash', 22)))));
@@ -392,35 +500,53 @@ async function removePerson(ev, p) {
     return;
   }
   const inSplit = ev.costs.filter((x) => x.split.some((s) => s.pid === p.id) || (x.groups || []).some((g) => g.people.includes(p.id)));
-  const msg = inSplit.length ? 'They will be removed from ' + inSplit.length + ' cost split' + (inSplit.length > 1 ? 's' : '') + ' and percentages re-balanced.' : '';
+  const msg = inSplit.length ? 'They are in ' + inSplit.length + ' cost' + (inSplit.length > 1 ? 's' : '') + '. Their share goes back to the others: percentages become equal again if they no longer add up to 100%, and items that only concerned them go back into the shared rest. A cost that still can\'t add up is marked "Split needs fixing" and left out of the totals until you fix it.' : '';
   if (!(await confirmBox('Remove ' + p.name + '?', msg, 'Remove', true))) return;
-  inSplit.forEach((x) => { x.split = x.split.filter((s) => s.pid !== p.id); rebalancePct(x.split); (x.groups || []).forEach((g) => (g.people = g.people.filter((q) => q !== p.id))); });
+  inSplit.forEach((x) => {
+    x.split = x.split.filter((s) => s.pid !== p.id);
+    const pcts = x.split.filter((s) => s.type === 'pct');
+    if (pcts.length && !x.split.some((s) => s.type === 'share') && Math.abs(pcts.reduce((a, s) => a + (Number(s.value) || 0), 0) - 100) > 0.005) pcts.forEach((s) => (s.manual = false));
+    rebalancePct(x.split);
+    x.groups = (x.groups || []).map((g) => Object.assign({}, g, { people: g.people.filter((q) => q !== p.id) })).filter((g) => g.people.length > 0);
+  });
   ev.people = ev.people.filter((x) => x.id !== p.id); save(); render();
+  const broken = inSplit.filter((x) => !computeCost(x).ok).length;
+  if (broken) toast(broken + (broken === 1 ? ' cost needs' : ' costs need') + ' fixing in the Costs tab', 5000);
 }
 
 /* costs */
 function costsTab(ev, c) {
   const active = ev.costs.filter((x) => !x.done).sort((a, b) => b.created - a.created);
   const done = ev.costs.filter((x) => x.done).sort((a, b) => b.created - a.created);
-  const total = active.reduce((a, x) => a + x.amount, 0);
+  const okActive = active.filter((x) => computeCost(x).ok);
+  const total = okActive.reduce((a, x) => a + x.amount, 0);
   c.append(h('div', { class: 'card row', style: 'background:var(--brand);color:var(--brand-ink)' }, h('div', { class: 'grow' }, h('div', { style: 'opacity:.85;font-size:13px' }, 'Active costs'), h('div', { class: 'big', style: 'font-size:26px' }, fmt(total))),
-    h('div', { style: 'text-align:right;opacity:.9;font-size:13px' }, active.length + ' counted', h('br'), done.length + ' done')));
+    h('div', { style: 'text-align:right;opacity:.9;font-size:13px' }, okActive.length + ' counted', h('br'), (active.length - okActive.length ? (active.length - okActive.length) + ' need fixing · ' : '') + done.length + ' done')));
   if (!ev.people.length) c.append(h('div', { class: 'banner' }, 'Add people first (People tab) – or add them quickly while creating a cost.'));
   if (!ev.costs.length) c.append(h('div', { class: 'empty' }, h('div', { class: 'emoji' }, '🧾'), 'No costs yet. Tap “Add cost” when someone pays for something.'));
   const card = (x) => {
     const r = computeCost(x);
     const nFix = x.split.filter((s) => s.type === 'fix').length;
     return h('div', { class: 'card row' + (x.done ? ' done' : ''), style: 'padding:12px 12px' },
-      h('button', { class: 'check' + (x.done ? ' on' : ''), 'aria-label': x.done ? 'Mark as not done' : 'Mark as done', onclick: () => { x.done = !x.done; save(); render(); toast(x.done ? 'Marked done – no longer counted' : 'Counted again'); } }, x.done ? icon('check', 16) : null),
+      h('button', { class: 'check' + (x.done ? ' on' : ''), 'aria-label': x.done ? 'Mark as not done' : 'Mark as done', onclick: () => { x.done = !x.done; if (!save()) { x.done = !x.done; return; } render(); toast(x.done ? 'Marked done – no longer counted' : 'Counted again'); } }, x.done ? icon('check', 16) : null),
       h('button', { class: 'tap grow', onclick: () => push('#/e/' + ev.id + '/costs/' + x.id) },
         h('div', { class: 'title' }, x.name),
-        h('div', { class: 'small' }, pname(ev, x.payer) + ' paid · ' + (x.groups && x.groups.length ? x.groups.reduce((a, g) => a + g.items.length, 0) + ' grouped items, rest ' : 'split ') + x.split.length + ' way' + (x.split.length === 1 ? '' : 's') + (x.split.some((q) => q.type === 'share') ? ' by shares' : '') + (nFix ? ' (' + nFix + ' fixed)' : '')),
+        h('div', { class: 'small' }, costSummary(ev, x)),
         r.ok ? null : h('span', { class: 'pill warn' }, 'Split needs fixing')),
       h('div', { class: 'big' }, fmt(x.amount)));
   };
   active.forEach((x) => c.append(card(x)));
   if (done.length) { c.append(h('div', { class: 'section' }, 'Done (not counted)')); done.forEach((x) => c.append(card(x))); }
   app.append(h('button', { class: 'fab', onclick: () => push('#/e/' + ev.id + '/costs/new') }, icon('plus'), 'Add cost'));
+}
+
+function costSummary(ev, x) {
+  const ng = (x.groups || []).reduce((a, g) => a + g.items.length, 0), nFix = x.split.filter((s) => s.type === 'fix').length;
+  const parts = [pname(ev, x.payer) + ' paid'];
+  if (ng) parts.push(ng + ' grouped item' + (ng === 1 ? '' : 's'));
+  if (x.split.length) parts.push((ng ? 'rest ' : 'split ') + x.split.length + ' way' + (x.split.length === 1 ? '' : 's') + (x.split.some((q) => q.type === 'share') ? ' by shares' : '') + (nFix ? ' (' + nFix + ' fixed)' : ''));
+  else if (ng) parts.push('all items grouped');
+  return parts.join(' · ');
 }
 
 /* ---------- COST FORM ---------- */
@@ -440,9 +566,13 @@ function startDraft(ev, cid) {
       groups: (c.groups || []).map((g) => ({ id: g.id, people: g.people.slice(), items: g.items.map((i) => Object.assign({}, i)), nn: '', na: '' })),
       split: c.split.map((s) => ({ pid: s.pid, type: s.type, value: s.value, manual: !!s.manual, text: s.type === 'fix' ? String(s.value / 100) : (s.type === 'share' || s.manual) ? String(s.value) : '' })) };
   }
+  const ids = new Set(ev.people.map((q) => q.id));
+  draft.split = draft.split.filter((q) => ids.has(q.pid));
+  draft.groups.forEach((g) => (g.people = g.people.filter((q) => ids.has(q))));
+  if (!ids.has(draft.payer)) draft.payer = ev.people[0] ? ev.people[0].id : '';
   return true;
 }
-const draftCost = () => ({ amount: parseMoney(draft.amountText) || 0, groups: draft.groups.map((g) => ({ people: g.people, items: g.items })), split: draft.split.map((s) => ({ pid: s.pid, type: s.type, value: s.value })) });
+const draftCost = () => ({ id: draft.id || '', amount: parseMoney(draft.amountText) || 0, groups: draft.groups.map((g) => ({ people: g.people, items: g.items })), split: draft.split.map((s) => ({ pid: s.pid, type: s.type, value: s.value })) });
 let focusGroup = null;
 
 function renderCostForm(ev, cid) {
@@ -452,7 +582,7 @@ function renderCostForm(ev, cid) {
   const c = h('div', { class: 'content noNav' });
   c.append(
     h('label', { class: 'field' }, h('span', {}, 'What was it for?'), h('input', { class: 'inp', placeholder: 'e.g. Groceries', value: draft.name, maxlength: 60, oninput: (e) => (draft.name = e.target.value) })),
-    h('label', { class: 'field' }, h('span', {}, 'Amount'), h('input', { class: 'inp', id: 'f-amount', inputmode: 'decimal', placeholder: '0', value: draft.amountText, oninput: (e) => { draft.amountText = e.target.value; refresh(ev); } })),
+    h('label', { class: 'field' }, h('span', {}, 'Amount'), h('input', { class: 'inp', id: 'f-amount', inputmode: 'decimal', placeholder: '0', value: draft.amountText, oninput: (e) => { draft.amountText = e.target.value; refresh(ev); } }), h('div', { class: 'small', id: 'f-hint', style: 'margin:4px 2px 0;min-height:1.2em' })),
     h('label', { class: 'field' }, h('span', {}, 'Paid by'), h('select', { class: 'inp', id: 'f-payer', onchange: (e) => (draft.payer = e.target.value) },
       ev.people.length ? ev.people.map((p) => h('option', { value: p.id }, p.name)) : h('option', { value: '' }, 'Add a person below'))));
   c.querySelector('#f-payer').value = draft.payer;
@@ -482,7 +612,7 @@ function renderCostForm(ev, cid) {
     h('button', { class: 'card row tap', onclick: () => { draft.done = !draft.done; render(); } }, h('div', { class: 'check' + (draft.done ? ' on' : '') }, draft.done ? icon('check', 16) : null),
       h('div', { class: 'grow' }, h('div', { class: 'title' }, 'Mark as done'), h('div', { class: 'small' }, 'Done costs are ignored in the distribution'))),
     h('button', { class: 'btn danger', style: 'width:100%', onclick: async () => {
-      if (await confirmBox('Delete this cost?', 'This cannot be undone.', 'Delete', true)) { ev.costs = ev.costs.filter((x) => x.id !== draft.id); save(); leave(); }
+      if (await confirmBox('Delete this cost?', 'This cannot be undone.', 'Delete', true)) { if (!draft) return; ev.costs = ev.costs.filter((x) => x.id !== draft.id); save(); leave(); }
     } }, 'Delete cost'));
 
   app.append(c, h('div', { class: 'footer' }, h('button', { class: 'btn ghost', onclick: leave }, 'Cancel'), h('button', { class: 'btn', id: 'f-save', onclick: () => saveCost(ev, leave) }, draft.id ? 'Save changes' : 'Save cost')));
@@ -501,7 +631,7 @@ function groupBox(ev, g, gi) {
   const total = g.items.reduce((a, i) => a + i.amount, 0);
   const addItem = () => {
     const amt = parseMoney(g.na);
-    if (!amt || amt <= 0) { toast('Enter the item amount'); return; }
+    if (!amt || amt <= 0) { toast(g.na.trim() && amt === null ? 'Can\'t read that amount' : 'Enter the item amount'); return; }
     g.items.push({ id: uid(), name: g.nn.trim(), amount: amt }); g.nn = ''; g.na = ''; focusGroup = gi; render();
   };
   const nameIn = h('input', { class: 'inp', id: 'gn-' + gi, placeholder: 'Item name', style: 'flex:1;min-width:0', value: g.nn, maxlength: 50, enterkeyhint: 'next', oninput: (e) => (g.nn = e.target.value), onkeydown: (e) => { if (e.key === 'Enter') { const a = document.getElementById('ga-' + gi); a && a.focus(); } } });
@@ -554,9 +684,13 @@ function setMode(ev, mode) {
 function onVal(ev, pid, text) {
   const s = draft.split.find((x) => x.pid === pid); if (!s) return;
   s.text = text;
-  if (s.type === 'fix') s.value = parseMoney(text) || 0;
-  else if (s.type === 'share') { const n = parseFloat(String(text).replace(',', '.')); s.value = isFinite(n) && n > 0 ? n : 0; }
-  else { const n = parseFloat(String(text).replace(',', '.')); s.value = isFinite(n) && n > 0 ? n : 0; s.manual = true; rebalancePct(draft.split); }
+  const t = String(text).trim();
+  if (s.type === 'fix') { const v = t === '' ? 0 : parseMoney(t); s.value = v === null ? NaN : v; }
+  else {
+    const n = t === '' ? 0 : Number(t.replace(',', '.'));
+    s.value = Number.isFinite(n) ? n : NaN;
+    if (s.type === 'pct') { s.manual = true; rebalancePct(draft.split); }
+  }
   refresh(ev);
 }
 function resetSplit(ev) {
@@ -568,11 +702,13 @@ function validateDraft() {
   const r = computeCost(dc);
   let msg = '', ok = false;
   if (!ev_hasPayer()) msg = 'Choose who paid.';
+  else if (draft.amountText.trim() && parseMoney(draft.amountText) === null) msg = 'Can\'t read that amount. Use plain numbers like 1500 or 300+200 (up to 100 billion).';
   else if (dc.amount <= 0) msg = 'Enter the amount.';
+  else if (r.status === 'invalid') msg = 'Check the numbers: fixed amounts, percentages and shares must be plain numbers, not negative.';
   else if (r.status === 'group') msg = 'Tick who is concerned in every group that has items.';
   else if (r.status === 'overgroups') msg = 'The group items (' + fmt(r.groupTotal) + ') are more than the total (' + fmt(dc.amount) + ').';
   else if (r.status === 'empty') msg = 'Select at least one person to share the rest of this cost.';
-  else if (r.status === 'over') msg = 'Fixed amounts exceed the total by ' + fmt(-r.remaining) + '.';
+  else if (r.status === 'over') msg = r.groupTotal ? 'Fixed amounts are ' + fmt(-r.remaining) + ' more than what is left after the group items.' : 'Fixed amounts exceed the total by ' + fmt(-r.remaining) + '.';
   else if (r.status === 'pct') msg = 'Percentages add up to ' + fmtPct(r.pctTotal) + '% – they must make 100%.';
   else if (r.status === 'shares') msg = 'Enter a share number above 0 for everyone.';
   else if (r.status === 'unallocated') msg = 'Fixed amounts add up to ' + fmt(r.fixedTotal) + ' but the cost is ' + fmt(dc.amount) + '. Set someone to ' + (draft.mode === 'share' ? 'Shares' : '%') + ' to share the rest.';
@@ -603,24 +739,37 @@ function refresh(ev) {
     r.groupTotal && ok ? h('div', { style: 'margin-top:10px;border-top:1px solid var(--line);padding-top:8px' }, h('div', { class: 'small', style: 'margin-bottom:4px' }, 'Everyone\'s total for this cost'),
       Object.keys(r.shares).filter((pid) => r.shares[pid] > 0).map((pid) => h('div', { class: 'r' }, h('span', {}, pname(ev, pid)), h('b', {}, fmt(r.shares[pid]))))) : null].filter(Boolean));
   const sv = document.getElementById('f-save'); if (sv) sv.disabled = !ok;
+  const hint = document.getElementById('f-hint');
+  if (hint) {
+    const t = draft.amountText.trim(), v = t ? parseMoney(t) : null;
+    hint.textContent = !t ? '' : v === null ? '' : 'Reads as ' + fmt(v);
+    hint.className = 'small';
+  }
 }
 function saveCost(ev, leave) {
+  if (!draft || draft.saving) return;
   const { dc, ok } = validateDraft(); if (!ok) return;
+  const ids = new Set(ev.people.map((q) => q.id));
+  if (!ids.has(draft.payer)) { toast('Choose who paid.'); return; }
   const obj = { id: draft.id || uid(), name: draft.name.trim() || 'Cost', amount: dc.amount, payer: draft.payer, done: draft.done, created: draft.created || Date.now(),
-    groups: draft.groups.filter((g) => g.items.length).map((g) => ({ id: g.id, people: g.people, items: g.items })),
-    split: draft.split.map((s) => ({ pid: s.pid, type: s.type, value: s.value, manual: s.type === 'pct' ? !!s.manual : false })) };
+    groups: draft.groups.filter((g) => g.items.length).map((g) => ({ id: g.id, people: g.people.filter((q) => ids.has(q)), items: g.items })),
+    split: draft.split.filter((q) => ids.has(q.pid)).map((q) => ({ pid: q.pid, type: q.type, value: q.value, manual: q.type === 'pct' ? !!q.manual : false })) };
+  draft.saving = true;
   const i = ev.costs.findIndex((x) => x.id === obj.id);
+  const old = i >= 0 ? ev.costs[i] : null;
   if (i >= 0) ev.costs[i] = obj; else ev.costs.push(obj);
-  ev.lastPayer = draft.payer; save(); toast('Cost saved'); leave();
+  const lp = ev.lastPayer; ev.lastPayer = draft.payer;
+  if (!save()) { if (old) ev.costs[i] = old; else ev.costs.pop(); ev.lastPayer = lp; draft.saving = false; return; }
+  toast('Cost saved'); leave();
 }
 
 /* ---------- DISTRIBUTION ---------- */
 function distTab(ev, c) {
   const b = computeBalances(ev);
-  const bad = ev.costs.filter((x) => !x.done && !computeCost(x).ok).length;
+  const bad = b.ignored;
   c.append(h('div', { class: 'seg segwide' }, h('button', { class: distSub === 'overall' ? 'act' : '', onclick: () => { distSub = 'overall'; render(); } }, 'Overall'),
     h('button', { class: distSub === 'settle' ? 'act' : '', onclick: () => { distSub = 'settle'; render(); } }, 'Settle up')));
-  if (bad) c.append(h('div', { class: 'banner' }, bad + ' cost' + (bad > 1 ? 's have' : ' has') + ' a split that doesn\'t add up – fix it in the Costs tab.'));
+  if (bad) c.append(h('div', { class: 'banner' }, bad + (bad > 1 ? ' costs are' : ' cost is') + ' not counted because the split doesn\'t add up – fix ' + (bad > 1 ? 'them' : 'it') + ' in the Costs tab.'));
   if (!ev.people.length || !ev.costs.some((x) => !x.done) && !ev.payments.length) {
     c.append(h('div', { class: 'empty' }, h('div', { class: 'emoji' }, '⚖️'), ev.people.length ? 'Nothing to distribute yet. Add costs and they will appear here live.' : 'Add people and costs to see the distribution.')); return;
   }
@@ -628,7 +777,7 @@ function distTab(ev, c) {
   const transfers = settle(rows);
   if (distSub === 'overall') {
     const owed = rows.reduce((a, r) => a + Math.max(0, r.net), 0);
-    c.append(h('div', { class: 'card row' }, h('div', { class: 'grow' }, h('div', { class: 'small' }, 'Active costs'), h('div', { class: 'big' }, fmt(b.activeTotal))),
+    c.append(h('div', { class: 'card row', style: 'flex-wrap:wrap' }, h('div', { class: 'grow' }, h('div', { class: 'small' }, 'Active costs'), h('div', { class: 'big' }, fmt(b.activeTotal))),
       h('div', { class: 'grow', style: 'text-align:right' }, h('div', { class: 'small' }, 'Still to be paid back'), h('div', { class: 'big ' + (owed ? 'neg' : 'pos') }, fmt(owed)))));
     rows.forEach((r) => c.append(h('div', { class: 'card row' }, avatar(r.name), h('div', { class: 'grow' }, h('div', { class: 'title' }, r.name),
       h('div', { class: 'small' }, 'Paid ' + fmt(r.paid) + ' · own share ' + fmt(r.share) + (r.sent || r.received ? ' · payments ' + (r.sent ? 'sent ' + fmt(r.sent) : '') + (r.sent && r.received ? ', ' : '') + (r.received ? 'received ' + fmt(r.received) : '') : ''))),
@@ -664,7 +813,31 @@ function buildSummaryPdf(ev) {
   const rows = b.rows.slice().sort((a, z) => z.net - a.net || a.name.localeCompare(z.name));
   const transfers = settle(rows);
   const M = 14, R = 196; let y = 0;
-  const fit = (str, w) => doc.splitTextToSize(String(str), w)[0] || '';
+  const needsUni = (t) => /[^\u0000-\u00ff]/.test(t);
+  // keep names in other scripts (e.g. Arabic) from scrambling the words around them
+  const pn = (e, id) => { const n = pname(e, id); return needsUni(n) ? '\u2068' + n + '\u2069' : n; };
+  // text the built-in PDF font can't draw (emoji, Arabic, Chinese ...) is drawn as a small picture instead
+  const origText = doc.text.bind(doc);
+  const uniText = (t, x, yy, o) => {
+    const pt = doc.getFontSize(), bold = /bold/i.test((doc.getFont() || {}).fontStyle || '');
+    let col = '#1f2a24'; try { const c = doc.getTextColor(); if (typeof c === 'string' && /^#/.test(c)) col = c; } catch (_) {}
+    const S = 6, cv = document.createElement('canvas'), cx = cv.getContext('2d'), fnt = (bold ? 'bold ' : '') + pt * S + 'px sans-serif';
+    cx.font = fnt; const w = Math.ceil(cx.measureText(t).width) + 4;
+    cv.width = w; cv.height = Math.ceil(pt * S * 1.4);
+    cx.font = fnt; cx.fillStyle = col; cx.textBaseline = 'alphabetic'; cx.fillText(t, 2, pt * S * 1.1);
+    const k = 0.3528 / S; let mw = cv.width * k, mh = cv.height * k;
+    const align = (o && o.align) || 'left';
+    const room = align === 'right' ? x - M : R - x;
+    if (mw > room && room > 5) { const f = room / mw; mw *= f; mh *= f; }
+    const xl = align === 'right' ? x - mw : x;
+    doc.addImage(cv.toDataURL('image/png'), 'PNG', xl, yy - pt * 1.1 * 0.3528 * (mh / (cv.height * k)), mw, mh);
+  };
+  doc.text = (t, x, yy, o) => (typeof t === 'string' && needsUni(t) ? uniText(t, x, yy, o || {}) : origText(t, x, yy, o));
+  const fit = (str, w) => {
+    str = String(str);
+    if (needsUni(str)) { const max = Math.max(4, Math.floor(w / 2.1)); return str.length > max ? str.slice(0, max - 1) + '\u2026' : str; }
+    return doc.splitTextToSize(str, w)[0] || '';
+  };
   const need = (hh) => { if (y + hh > 282) { doc.addPage(); y = 16; } };
   const font = (size, bold, rgb) => { doc.setFont('helvetica', bold ? 'bold' : 'normal'); doc.setFontSize(size); doc.setTextColor.apply(doc, rgb || [31, 42, 36]); };
   // title band
@@ -683,7 +856,7 @@ function buildSummaryPdf(ev) {
   h1('Who pays whom');
   if (!transfers.length) { font(10.5, false); doc.text('Everyone is settled. Nobody owes anything.', M, y); y += 6; }
   else { head([{ t: 'From', x: M + 2 }, { t: 'To', x: 80 }, { t: 'Amount', x: R - 2, a: 'right' }]);
-    transfers.forEach((t) => line([{ t: fit(pname(ev, t.from), 60), x: M + 2 }, { t: fit(pname(ev, t.to), 60), x: 80 }, { t: fmt(t.amount), x: R - 2, a: 'right' }], null, true)); }
+    transfers.forEach((t) => line([{ t: fit(pn(ev, t.from), 60), x: M + 2 }, { t: fit(pn(ev, t.to), 60), x: 80 }, { t: fmt(t.amount), x: R - 2, a: 'right' }], null, true)); }
 
   h1('Overall, person by person');
   head([{ t: 'Person', x: M + 2 }, { t: 'Paid', x: 84, a: 'right' }, { t: 'Own share', x: 108, a: 'right' }, { t: 'Sent', x: 132, a: 'right' }, { t: 'Received', x: 156, a: 'right' }, { t: 'Balance', x: R - 2, a: 'right' }]);
@@ -697,14 +870,16 @@ function buildSummaryPdf(ev) {
     const r = computeCost(x);
     const how = x.split.some((q) => q.type === 'share') ? 'by shares' : x.split.some((q) => q.type === 'pct') ? 'by percent' : 'fixed amounts';
     const nf = x.split.filter((q) => q.type === 'fix').length;
-    const detail = x.split.map((q) => pname(ev, q.pid) + ' ' + fmt(r.shares[q.pid] || 0)).join('   |   ');
-    const wrapped = doc.splitTextToSize(detail, R - M - 4);
+    const detail = x.split.map((q) => pn(ev, q.pid) + ' ' + fmt(r.shares[q.pid] || 0)).join('   |   ');
+    const wrapped = needsUni(detail) ? detail.split('   |   ').reduce((acc, part) => { const last = acc[acc.length - 1]; if (last !== undefined && (last + '   |   ' + part).length < 85) acc[acc.length - 1] = last + '   |   ' + part; else acc.push(part); return acc; }, []) : doc.splitTextToSize(detail, R - M - 4);
     need(10 + wrapped.length * 4.5);
     font(10.5, true); doc.text(fit(x.name, 110), M, y); doc.text(fmt(x.amount), R, y, { align: 'right' }); y += 4.6;
-    font(8.5, false, [107, 117, 111]); doc.text('Paid by ' + pname(ev, x.payer) + '  -  ' + x.split.length + ' people, split ' + how + (nf && how !== 'fixed amounts' ? ' (' + nf + ' fixed)' : ''), M, y); y += 4.6;
+    const involved = new Set(x.split.map((q) => q.pid).concat((x.groups || []).reduce((a, g) => a.concat(g.people), []))).size;
+    font(8.5, false, [107, 117, 111]); doc.text('Paid by ' + pn(ev, x.payer) + '  -  ' + involved + (involved === 1 ? ' person' : ' people') + (x.split.length ? ', ' + ((x.groups || []).length ? 'rest ' : '') + 'split ' + how + (nf && how !== 'fixed amounts' ? ' (' + nf + ' fixed)' : '') : ', all items grouped'), M, y); y += 4.6;
     font(9, false); wrapped.forEach((w) => { doc.text(w, M + 3, y); y += 4.3; });
     (x.groups || []).forEach((g) => {
-      const gt = doc.splitTextToSize('Only for ' + g.people.map((q) => pname(ev, q)).join(', ') + ':  ' + g.items.map((i) => (i.name || 'item') + ' ' + fmt(i.amount)).join(',  '), R - M - 4);
+      const gtxt = 'Only for ' + g.people.map((q) => pn(ev, q)).join(', ') + ':  ' + g.items.map((i) => (i.name || 'item') + ' ' + fmt(i.amount)).join(',  ');
+      const gt = needsUni(gtxt) ? [fit(gtxt, 175)] : doc.splitTextToSize(gtxt, R - M - 4);
       need(gt.length * 4.2 + 2); font(8.5, false, [80, 92, 85]); gt.forEach((w) => { doc.text(w, M + 3, y); y += 4.2; });
     });
     y += 2.5; doc.setDrawColor(228, 224, 212); doc.setLineWidth(0.15); doc.line(M, y - 1.5, R, y - 1.5);
@@ -713,7 +888,7 @@ function buildSummaryPdf(ev) {
   if (ev.payments.length) {
     h1('Payments already made');
     head([{ t: 'Date', x: M + 2 }, { t: 'From -> To', x: 44 }, { t: 'Note', x: 112 }, { t: 'Amount', x: R - 2, a: 'right' }]);
-    ev.payments.slice().sort((a, z) => (a.date || '').localeCompare(z.date || '')).forEach((q) => line([{ t: q.date || '', x: M + 2 }, { t: fit(pname(ev, q.from) + ' -> ' + pname(ev, q.to), 66), x: 44 }, { t: fit(q.note || '', 50), x: 112 }, { t: fmt(q.amount), x: R - 2, a: 'right' }]));
+    ev.payments.slice().sort((a, z) => (a.date || '').localeCompare(z.date || '')).forEach((q) => line([{ t: q.date || '', x: M + 2 }, { t: fit(pn(ev, q.from) + ' -> ' + pn(ev, q.to), 66), x: 44 }, { t: fit(q.note || '', 50), x: 112 }, { t: fmt(q.amount), x: R - 2, a: 'right' }]));
   }
   if (doneC.length) {
     h1('Marked as done (not counted)');
@@ -749,6 +924,7 @@ function payTab(ev, c) {
   else c.prepend(h('div', { class: 'banner' }, 'Add at least two people to record payments.'));
 }
 function renderPayForm(ev, pid) {
+  if (ev.people.length < 2) { toast('Add at least two people first'); replace('#/e/' + ev.id + '/people'); return; }
   const key = ev.id + '/' + pid;
   if (!payDraft || payDraft.key !== key) {
     if (pid === 'new') {
@@ -773,16 +949,24 @@ function renderPayForm(ev, pid) {
     msgEl);
   c.querySelector('#p-from').value = payDraft.from; c.querySelector('#p-to').value = payDraft.to;
   if (payDraft.id) c.append(h('button', { class: 'btn danger', style: 'width:100%;margin-top:14px', onclick: async () => {
-    if (await confirmBox('Delete this payment?', 'The distribution will count that money as unpaid again.', 'Delete', true)) { ev.payments = ev.payments.filter((x) => x.id !== payDraft.id); save(); leave(); } } }, 'Delete payment'));
+    if (await confirmBox('Delete this payment?', 'The distribution will count that money as unpaid again.', 'Delete', true)) { if (!payDraft) return; ev.payments = ev.payments.filter((x) => x.id !== payDraft.id); save(); leave(); } } }, 'Delete payment'));
   const saveBtn = h('button', { class: 'btn', onclick: () => {
+    if (!payDraft || payDraft.saving) return;
     const amt = parseMoney(payDraft.amountText);
+    const ids = new Set(ev.people.map((q) => q.id));
+    if (!amt || amt <= 0 || payDraft.from === payDraft.to || !ids.has(payDraft.from) || !ids.has(payDraft.to)) return;
     const obj = { id: payDraft.id || uid(), from: payDraft.from, to: payDraft.to, amount: amt, note: payDraft.note.trim(), date: payDraft.date || today(), created: payDraft.created || Date.now() };
-    const i = ev.payments.findIndex((x) => x.id === obj.id); if (i >= 0) ev.payments[i] = obj; else ev.payments.push(obj);
-    save(); toast('Payment recorded'); leave(); } }, payDraft.id ? 'Save changes' : 'Save payment');
+    payDraft.saving = true;
+    const i = ev.payments.findIndex((x) => x.id === obj.id); const old = i >= 0 ? ev.payments[i] : null;
+    if (i >= 0) ev.payments[i] = obj; else ev.payments.push(obj);
+    if (!save()) { if (old) ev.payments[i] = old; else ev.payments.pop(); payDraft.saving = false; return; }
+    toast('Payment recorded'); leave(); } }, payDraft.id ? 'Save changes' : 'Save payment');
   function chk() {
     const amt = parseMoney(payDraft.amountText);
     let m = '';
-    if (payDraft.from === payDraft.to) m = 'Choose two different people.'; else if (!amt || amt <= 0) m = 'Enter the amount.';
+    if (payDraft.from === payDraft.to) m = 'Choose two different people.';
+    else if (payDraft.amountText.trim() && amt === null) m = 'Can\'t read that amount. Use plain numbers like 1500.';
+    else if (!amt || amt <= 0) m = 'Enter the amount.';
     msgEl.textContent = m; saveBtn.disabled = !!m;
   }
   app.append(c, h('div', { class: 'footer' }, h('button', { class: 'btn ghost', onclick: leave }, 'Cancel'), saveBtn));
@@ -790,8 +974,16 @@ function renderPayForm(ev, pid) {
 }
 
 /* ---------- boot ---------- */
-if (!isNative && 'serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+if (!isNative && 'serviceWorker' in navigator) window.addEventListener('load', () => {
+  const had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!had) return;
+    if (!draft && !payDraft) location.reload(); else toast('App updated – close and reopen it to use the new version.', 6000);
+  });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+});
 render();
+if (loadWarning) setTimeout(() => toast(loadWarning, 9000), 400);
 </script>
 </body>
 </html>

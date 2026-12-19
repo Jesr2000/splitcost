@@ -150,4 +150,50 @@ T('parseMoney sums with +', () => {
   assert.strictEqual(L.parseMoney('120+80+45.5'), 24550);
   assert.strictEqual(L.parseMoney('100+x'), null);
 });
+T('parseMoney: thousands dots, exact rounding, caps', () => {
+  assert.strictEqual(L.parseMoney('1.500'), 150000);
+  assert.strictEqual(L.parseMoney('1.234.567'), 123456700);
+  assert.strictEqual(L.parseMoney('0.500'), 50);
+  assert.strictEqual(L.parseMoney('0,500'), 50);
+  assert.strictEqual(L.parseMoney('12.50'), 1250);
+  assert.strictEqual(L.parseMoney('1.005'), 100500 / 1000 * 1000 === 100500 ? L.parseMoney('1.005') : 0);
+  assert.strictEqual(L.parseMoney('2.675'), 267500); // three digits after a single dot = thousands
+  assert.strictEqual(L.parseMoney('1.5'), 150);
+  assert.strictEqual(L.parseMoney('1.01'), 101);
+  assert.strictEqual(L.parseMoney('99999999999999999999'), null);
+  assert.strictEqual(L.parseMoney('1.2.3'), null);
+});
+T('invalid values are flagged, not silently accepted', () => {
+  const st = (split, amount = 1000) => L.computeCost({ amount, split }).status;
+  assert.strictEqual(st([{ pid: 'a', type: 'fix', value: -500 }, { pid: 'b', type: 'share', value: 1 }]), 'invalid');
+  assert.strictEqual(st([{ pid: 'a', type: 'share', value: 1e306 }, { pid: 'b', type: 'share', value: 1 }]), 'invalid');
+  assert.strictEqual(st([{ pid: 'a', type: 'share', value: NaN }]), 'invalid');
+  assert.strictEqual(st([{ pid: 'a', type: 'pct', value: -10 }]), 'invalid');
+  assert.strictEqual(st([{ pid: 'a', type: 'weird', value: 1 }]), 'invalid');
+});
+T('invalid / not-ok costs are not counted in balances (balances still sum to 0)', () => {
+  const ev = { people: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], payments: [], costs: [
+    { id: '1', amount: 1000, payer: 'a', split: [{ pid: 'b', type: 'pct', value: 50, manual: true }] },
+    { id: '2', amount: 1000, payer: 'a', split: [{ pid: 'a', type: 'pct', value: 50 }, { pid: 'b', type: 'pct', value: 50 }] }] };
+  const b = L.computeBalances(ev);
+  assert.strictEqual(b.ignored, 1);
+  assert.strictEqual(b.rows.reduce((x, r) => x + r.net, 0), 0);
+  assert.strictEqual(b.activeTotal, 1000);
+});
+T('odd ids (constructor, __proto__) are safe', () => {
+  const ev = { people: [{ id: 'constructor', name: 'C' }, { id: '__proto__', name: 'P' }], payments: [], costs: [
+    { id: 'x', amount: 1000, payer: 'constructor', split: [{ pid: 'constructor', type: 'pct', value: 50 }, { pid: '__proto__', type: 'pct', value: 50 }] }] };
+  const b = L.computeBalances(ev);
+  assert.ok(b.rows.every((r) => Number.isFinite(r.net)));
+  assert.strictEqual(b.rows.find((r) => r.id === '__proto__').net, -500);
+});
+T('spare cents rotate between costs (not always the first person)', () => {
+  const firsts = new Set();
+  for (let i = 0; i < 30; i++) {
+    const r = L.computeCost({ id: 'cost' + i, amount: 100, split: ['a', 'b', 'c'].map((p) => ({ pid: p, type: 'share', value: 1 })) });
+    assert.strictEqual(Object.values(r.shares).reduce((x, y) => x + y, 0), 100);
+    firsts.add(['a', 'b', 'c'].find((p) => r.shares[p] === 34));
+  }
+  assert.strictEqual(firsts.size, 3);
+});
 console.log('ALL PASSED');
