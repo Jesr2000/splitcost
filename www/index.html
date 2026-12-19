@@ -101,6 +101,11 @@ input,select{font:inherit;color:var(--ink);font-size:16px}
 .arrow{color:var(--muted);margin:0 4px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
 .chip{background:var(--brand-soft);color:var(--brand);padding:7px 13px;border-radius:999px;font-weight:650;font-size:14px}
+.gbox{border:1.5px solid var(--line);border-radius:14px;padding:12px;margin-top:10px;background:var(--bg)}
+.gbox .chip{background:var(--card);border:1.5px solid var(--line);color:var(--muted)}
+.gbox .chip.on{background:var(--brand);border-color:var(--brand);color:var(--brand-ink)}
+.gitem{padding:7px 2px;border-top:1px solid var(--line)}
+.gitem:first-of-type{border-top:0}
 .btnrow{display:flex;gap:10px;margin-top:6px}.btnrow .btn{flex:1}
 svg{display:block}
 </style>
@@ -386,10 +391,10 @@ async function removePerson(ev, p) {
     toast(p.name + ' ' + (paid ? 'paid ' + paid + ' cost' + (paid > 1 ? 's' : '') : '') + (paid && pays ? ' and ' : '') + (pays ? 'is in ' + pays + ' payment' + (pays > 1 ? 's' : '') : '') + '. Delete or change those first.');
     return;
   }
-  const inSplit = ev.costs.filter((x) => x.split.some((s) => s.pid === p.id));
+  const inSplit = ev.costs.filter((x) => x.split.some((s) => s.pid === p.id) || (x.groups || []).some((g) => g.people.includes(p.id)));
   const msg = inSplit.length ? 'They will be removed from ' + inSplit.length + ' cost split' + (inSplit.length > 1 ? 's' : '') + ' and percentages re-balanced.' : '';
   if (!(await confirmBox('Remove ' + p.name + '?', msg, 'Remove', true))) return;
-  inSplit.forEach((x) => { x.split = x.split.filter((s) => s.pid !== p.id); rebalancePct(x.split); });
+  inSplit.forEach((x) => { x.split = x.split.filter((s) => s.pid !== p.id); rebalancePct(x.split); (x.groups || []).forEach((g) => (g.people = g.people.filter((q) => q !== p.id))); });
   ev.people = ev.people.filter((x) => x.id !== p.id); save(); render();
 }
 
@@ -409,7 +414,7 @@ function costsTab(ev, c) {
       h('button', { class: 'check' + (x.done ? ' on' : ''), 'aria-label': x.done ? 'Mark as not done' : 'Mark as done', onclick: () => { x.done = !x.done; save(); render(); toast(x.done ? 'Marked done – no longer counted' : 'Counted again'); } }, x.done ? icon('check', 16) : null),
       h('button', { class: 'tap grow', onclick: () => push('#/e/' + ev.id + '/costs/' + x.id) },
         h('div', { class: 'title' }, x.name),
-        h('div', { class: 'small' }, pname(ev, x.payer) + ' paid · split ' + x.split.length + ' way' + (x.split.length === 1 ? '' : 's') + (x.split.some((q) => q.type === 'share') ? ' by shares' : '') + (nFix ? ' (' + nFix + ' fixed)' : '')),
+        h('div', { class: 'small' }, pname(ev, x.payer) + ' paid · ' + (x.groups && x.groups.length ? x.groups.reduce((a, g) => a + g.items.length, 0) + ' grouped items, rest ' : 'split ') + x.split.length + ' way' + (x.split.length === 1 ? '' : 's') + (x.split.some((q) => q.type === 'share') ? ' by shares' : '') + (nFix ? ' (' + nFix + ' fixed)' : '')),
         r.ok ? null : h('span', { class: 'pill warn' }, 'Split needs fixing')),
       h('div', { class: 'big' }, fmt(x.amount)));
   };
@@ -425,18 +430,20 @@ function startDraft(ev, cid) {
   if (draft && draft.key === key) return true;
   if (cid === 'new') {
     const payer = ev.people.find((p) => p.id === ev.lastPayer) ? ev.lastPayer : (ev.people[0] ? ev.people[0].id : '');
-    draft = { key, id: null, name: '', amountText: '', payer, done: false, mode: 'pct', split: ev.people.map((p) => newEntry(p.id, 'pct')) };
+    draft = { key, id: null, name: '', amountText: '', payer, done: false, mode: 'pct', groups: [], split: ev.people.map((p) => newEntry(p.id, 'pct')) };
     rebalancePct(draft.split);
   } else {
     const c = ev.costs.find((x) => x.id === cid);
     if (!c) return false;
     draft = { key, id: c.id, name: c.name, amountText: c.amount ? String(c.amount / 100) : '', payer: c.payer, done: !!c.done, created: c.created,
       mode: c.split.some((s) => s.type === 'share') ? 'share' : 'pct',
+      groups: (c.groups || []).map((g) => ({ id: g.id, people: g.people.slice(), items: g.items.map((i) => Object.assign({}, i)), nn: '', na: '' })),
       split: c.split.map((s) => ({ pid: s.pid, type: s.type, value: s.value, manual: !!s.manual, text: s.type === 'fix' ? String(s.value / 100) : (s.type === 'share' || s.manual) ? String(s.value) : '' })) };
   }
   return true;
 }
-const draftCost = () => ({ amount: parseMoney(draft.amountText) || 0, split: draft.split.map((s) => ({ pid: s.pid, type: s.type, value: s.value })) });
+const draftCost = () => ({ amount: parseMoney(draft.amountText) || 0, groups: draft.groups.map((g) => ({ people: g.people, items: g.items })), split: draft.split.map((s) => ({ pid: s.pid, type: s.type, value: s.value })) });
+let focusGroup = null;
 
 function renderCostForm(ev, cid) {
   if (!startDraft(ev, cid)) { replace('#/e/' + ev.id + '/costs'); return; }
@@ -459,8 +466,9 @@ function renderCostForm(ev, cid) {
     if (!draft.payer) draft.payer = p.id;
     rebalancePct(draft.split); render();
   };
+  c.append(groupsCard(ev));
   c.append(h('div', { class: 'card' },
-    h('div', { class: 'row', style: 'margin-bottom:8px' }, h('div', { class: 'grow title' }, 'Split between'),
+    h('div', { class: 'row', style: 'margin-bottom:8px' }, h('div', { class: 'grow title' }, draft.groups.some((g) => g.items.length) ? 'The rest is split between' : 'Split between'),
       h('button', { class: 'btn ghost', style: 'padding:8px 12px;font-size:14px', onclick: () => toggleAll(ev, allOn) }, allOn ? 'Unselect all' : 'Select all')),
     h('div', { class: 'row', style: 'margin:4px 0 6px' }, h('div', { class: 'grow small' }, 'Share what\'s left (after fixed amounts) by:'),
       h('div', { class: 'seg' }, h('button', { class: draft.mode === 'pct' ? 'act' : '', onclick: () => setMode(ev, 'pct') }, 'Percent'), h('button', { class: draft.mode === 'share' ? 'act' : '', onclick: () => setMode(ev, 'share') }, 'Shares'))),
@@ -479,6 +487,32 @@ function renderCostForm(ev, cid) {
 
   app.append(c, h('div', { class: 'footer' }, h('button', { class: 'btn ghost', onclick: leave }, 'Cancel'), h('button', { class: 'btn', id: 'f-save', onclick: () => saveCost(ev, leave) }, draft.id ? 'Save changes' : 'Save cost')));
   refresh(ev);
+  if (focusGroup !== null) { const i = document.getElementById('gn-' + focusGroup); if (i) i.focus(); focusGroup = null; }
+}
+function groupsCard(ev) {
+  const wrap = h('div', { class: 'card' },
+    h('div', { class: 'title' }, 'Items for only some people'),
+    h('div', { class: 'small' }, 'Optional – for a receipt where some items concern only a few people. Add a group, tick who it concerns, then add its items one by one. They are taken off the total, and the rest is split below.'));
+  draft.groups.forEach((g, gi) => wrap.append(groupBox(ev, g, gi)));
+  wrap.append(h('button', { class: 'btn ghost', style: 'width:100%;margin-top:10px', onclick: () => { draft.groups.push({ id: uid(), people: [], items: [], nn: '', na: '' }); render(); } }, draft.groups.length ? '+ Add another group' : '+ Add a group of items'));
+  return wrap;
+}
+function groupBox(ev, g, gi) {
+  const total = g.items.reduce((a, i) => a + i.amount, 0);
+  const addItem = () => {
+    const amt = parseMoney(g.na);
+    if (!amt || amt <= 0) { toast('Enter the item amount'); return; }
+    g.items.push({ id: uid(), name: g.nn.trim(), amount: amt }); g.nn = ''; g.na = ''; focusGroup = gi; render();
+  };
+  const nameIn = h('input', { class: 'inp', id: 'gn-' + gi, placeholder: 'Item name', style: 'flex:1;min-width:0', value: g.nn, maxlength: 50, enterkeyhint: 'next', oninput: (e) => (g.nn = e.target.value), onkeydown: (e) => { if (e.key === 'Enter') { const a = document.getElementById('ga-' + gi); a && a.focus(); } } });
+  const amtIn = h('input', { class: 'inp', id: 'ga-' + gi, inputmode: 'decimal', placeholder: 'Amount', style: 'width:100px;flex:none', value: g.na, enterkeyhint: 'done', oninput: (e) => (g.na = e.target.value), onkeydown: (e) => { if (e.key === 'Enter') addItem(); } });
+  return h('div', { class: 'gbox' },
+    h('div', { class: 'row' }, h('div', { class: 'grow small', style: 'font-weight:650' }, 'Group ' + (gi + 1) + ' – who is concerned?'),
+      h('button', { class: 'icon-btn', 'aria-label': 'Remove group', onclick: () => { draft.groups.splice(gi, 1); render(); } }, icon('trash', 20))),
+    h('div', { class: 'chips', style: 'margin:6px 0 8px' }, ev.people.map((p) => h('button', { class: 'chip' + (g.people.includes(p.id) ? ' on' : ''), onclick: () => { g.people = g.people.includes(p.id) ? g.people.filter((x) => x !== p.id) : g.people.concat(p.id); render(); } }, p.name))),
+    g.items.map((it) => h('div', { class: 'row gitem' }, h('div', { class: 'grow' }, it.name || 'Item'), h('b', {}, fmt(it.amount)), h('button', { class: 'icon-btn', style: 'width:32px;height:32px', 'aria-label': 'Delete item', onclick: () => { g.items = g.items.filter((x) => x !== it); render(); } }, icon('trash', 17)))),
+    h('div', { class: 'addrow', style: 'margin:8px 0 0' }, nameIn, amtIn, h('button', { class: 'btn', onclick: addItem }, 'Add')),
+    g.items.length ? h('div', { class: 'small', style: 'margin-top:8px' }, 'Group total ' + fmt(total) + (g.people.length ? ' → ' + fmt(Math.round(total / g.people.length)) + ' each for ' + g.people.length + (g.people.length === 1 ? ' person' : ' people') : ' – tick who is concerned')) : null);
 }
 function splitRow(ev, p) {
   const s = draft.split.find((x) => x.pid === p.id);
@@ -535,7 +569,9 @@ function validateDraft() {
   let msg = '', ok = false;
   if (!ev_hasPayer()) msg = 'Choose who paid.';
   else if (dc.amount <= 0) msg = 'Enter the amount.';
-  else if (r.status === 'empty') msg = 'Select at least one person to share this cost.';
+  else if (r.status === 'group') msg = 'Tick who is concerned in every group that has items.';
+  else if (r.status === 'overgroups') msg = 'The group items (' + fmt(r.groupTotal) + ') are more than the total (' + fmt(dc.amount) + ').';
+  else if (r.status === 'empty') msg = 'Select at least one person to share the rest of this cost.';
   else if (r.status === 'over') msg = 'Fixed amounts exceed the total by ' + fmt(-r.remaining) + '.';
   else if (r.status === 'pct') msg = 'Percentages add up to ' + fmtPct(r.pctTotal) + '% – they must make 100%.';
   else if (r.status === 'shares') msg = 'Enter a share number above 0 for everyone.';
@@ -548,7 +584,7 @@ function refresh(ev) {
   if (!draft) return;
   const { dc, r, msg, ok } = validateDraft();
   draft.split.forEach((s) => {
-    const a = document.getElementById('amt-' + s.pid); if (a) a.textContent = fmt(r.shares[s.pid] || 0);
+    const a = document.getElementById('amt-' + s.pid); if (a) a.textContent = fmt(r.mainShares[s.pid] || 0);
     const i = document.getElementById('in-' + s.pid);
     if (i && s.type === 'pct' && !s.manual && document.activeElement !== i) i.value = fmtPct(s.value);
   });
@@ -556,17 +592,22 @@ function refresh(ev) {
   const box = document.getElementById('sumbox');
   if (box) box.replaceChildren(...[
     h('div', { class: 'r' }, h('span', {}, 'Total'), h('b', {}, fmt(dc.amount))),
+    r.groupTotal ? h('div', { class: 'r' }, h('span', {}, 'Group items'), h('span', {}, '− ' + fmt(r.groupTotal))) : null,
+    r.groupTotal ? h('div', { class: 'r' }, h('span', {}, 'Left to split below'), h('b', {}, fmt(Math.max(0, r.left)))) : null,
     h('div', { class: 'r' }, h('span', {}, 'Shared between'), h('b', {}, draft.split.length + (draft.split.length === 1 ? ' person' : ' people'))),
     hasFix ? h('div', { class: 'r' }, h('span', {}, 'Fixed amounts'), h('span', {}, '− ' + fmt(r.fixedTotal))) : null,
     hasFix && (hasPct || hasShare) ? h('div', { class: 'r' }, h('span', {}, 'Left to share'), h('b', {}, fmt(Math.max(0, r.remaining)))) : null,
     hasShare ? h('div', { class: 'r' }, h('span', {}, 'Total shares'), h('span', {}, String(Math.round(r.shareTotal * 100) / 100))) : null,
     hasPct ? h('div', { class: 'r' }, h('span', {}, 'Percentages'), h('span', { class: Math.abs(r.pctTotal - 100) > 0.005 ? 'neg' : '' }, fmtPct(r.pctTotal) + '%')) : null,
-    h('div', { class: 'msg ' + (ok ? 'pos' : 'neg') }, msg)].filter(Boolean));
+    h('div', { class: 'msg ' + (ok ? 'pos' : 'neg') }, msg),
+    r.groupTotal && ok ? h('div', { style: 'margin-top:10px;border-top:1px solid var(--line);padding-top:8px' }, h('div', { class: 'small', style: 'margin-bottom:4px' }, 'Everyone\'s total for this cost'),
+      Object.keys(r.shares).filter((pid) => r.shares[pid] > 0).map((pid) => h('div', { class: 'r' }, h('span', {}, pname(ev, pid)), h('b', {}, fmt(r.shares[pid]))))) : null].filter(Boolean));
   const sv = document.getElementById('f-save'); if (sv) sv.disabled = !ok;
 }
 function saveCost(ev, leave) {
   const { dc, ok } = validateDraft(); if (!ok) return;
   const obj = { id: draft.id || uid(), name: draft.name.trim() || 'Cost', amount: dc.amount, payer: draft.payer, done: draft.done, created: draft.created || Date.now(),
+    groups: draft.groups.filter((g) => g.items.length).map((g) => ({ id: g.id, people: g.people, items: g.items })),
     split: draft.split.map((s) => ({ pid: s.pid, type: s.type, value: s.value, manual: s.type === 'pct' ? !!s.manual : false })) };
   const i = ev.costs.findIndex((x) => x.id === obj.id);
   if (i >= 0) ev.costs[i] = obj; else ev.costs.push(obj);
@@ -662,6 +703,10 @@ function buildSummaryPdf(ev) {
     font(10.5, true); doc.text(fit(x.name, 110), M, y); doc.text(fmt(x.amount), R, y, { align: 'right' }); y += 4.6;
     font(8.5, false, [107, 117, 111]); doc.text('Paid by ' + pname(ev, x.payer) + '  -  ' + x.split.length + ' people, split ' + how + (nf && how !== 'fixed amounts' ? ' (' + nf + ' fixed)' : ''), M, y); y += 4.6;
     font(9, false); wrapped.forEach((w) => { doc.text(w, M + 3, y); y += 4.3; });
+    (x.groups || []).forEach((g) => {
+      const gt = doc.splitTextToSize('Only for ' + g.people.map((q) => pname(ev, q)).join(', ') + ':  ' + g.items.map((i) => (i.name || 'item') + ' ' + fmt(i.amount)).join(',  '), R - M - 4);
+      need(gt.length * 4.2 + 2); font(8.5, false, [80, 92, 85]); gt.forEach((w) => { doc.text(w, M + 3, y); y += 4.2; });
+    });
     y += 2.5; doc.setDrawColor(228, 224, 212); doc.setLineWidth(0.15); doc.line(M, y - 1.5, R, y - 1.5);
   });
 

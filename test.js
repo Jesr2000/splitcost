@@ -127,4 +127,27 @@ T('share validation + rebalance ignores shares', () => {
   L.rebalancePct(sp);
   assert.strictEqual(sp[0].value, 3); assert.strictEqual(sp[1].value, 100);
 });
+T('receipt with groups: 18000, A+B items 1500, B+C items 2000, rest equal among 4', () => {
+  const r = L.computeCost({ amount: 1800000,
+    groups: [{ people: ['a', 'b'], items: [{ amount: 100000 }, { amount: 50000 }] }, { people: ['b', 'c'], items: [{ amount: 200000 }] }],
+    split: ['a', 'b', 'c', 'd'].map((p) => ({ pid: p, type: 'share', value: 1 })) });
+  assert.ok(r.ok);
+  assert.deepStrictEqual(['a', 'b', 'c', 'd'].map((p) => r.shares[p]), [437500, 537500, 462500, 362500]);
+  assert.strictEqual(r.groupTotal, 350000);
+});
+T('everything itemised (no main split) is ok; over-itemised / no people are flagged', () => {
+  assert.ok(L.computeCost({ amount: 1000, groups: [{ people: ['a'], items: [{ amount: 1000 }] }], split: [] }).ok);
+  assert.strictEqual(L.computeCost({ amount: 1000, groups: [{ people: ['a'], items: [{ amount: 1500 }] }], split: [{ pid: 'a', type: 'share', value: 1 }] }).status, 'overgroups');
+  assert.strictEqual(L.computeCost({ amount: 1000, groups: [{ people: [], items: [{ amount: 100 }] }], split: [{ pid: 'a', type: 'share', value: 1 }] }).status, 'group');
+});
+T('group + fixed + percent combine, totals add up to the amount', () => {
+  const r = L.computeCost({ amount: 100000, groups: [{ people: ['a', 'b'], items: [{ amount: 20000 }] }],
+    split: [{ pid: 'c', type: 'fix', value: 5000 }, { pid: 'a', type: 'pct', value: 50 }, { pid: 'd', type: 'pct', value: 50 }] });
+  assert.ok(r.ok);
+  assert.strictEqual(Object.values(r.shares).reduce((a, b) => a + b, 0), 100000);
+});
+T('parseMoney sums with +', () => {
+  assert.strictEqual(L.parseMoney('120+80+45.5'), 24550);
+  assert.strictEqual(L.parseMoney('100+x'), null);
+});
 console.log('ALL PASSED');

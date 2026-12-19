@@ -8,6 +8,14 @@
   // Parse user text like "1 500,50" / "1,500.5" / "300" into cents (or null if invalid).
   function parseMoney(text) {
     if (text === null || text === undefined) return null;
+    if (String(text).indexOf('+') > 0) {
+      let sum = 0;
+      for (const part of String(text).split('+')) { const v = parseMoney1(part); if (v === null) return null; sum += v; }
+      return sum;
+    }
+    return parseMoney1(text);
+  }
+  function parseMoney1(text) {
     let s = String(text).trim().replace(/\s/g, '');
     if (s === '') return null;
     const lastDot = s.lastIndexOf('.');
@@ -57,7 +65,7 @@
    * Returns { shares: {pid: cents}, fixedTotal, remaining, pctTotal, shareTotal, status, ok }
    * status: 'ok' | 'empty' | 'over' | 'pct' | 'shares' | 'unallocated'
    */
-  function computeCost(cost) {
+  function computeMain(cost) {
     const amount = cost.amount || 0;
     const split = cost.split || [];
     const fixed = split.filter((s) => s.type === 'fix');
@@ -92,6 +100,36 @@
       }
     }
     return { shares: out, fixedTotal, remaining, pctTotal, shareTotal, status, ok: status === 'ok' };
+  }
+
+  /**
+   * A cost may also have `groups`: [{ people:[pid], items:[{amount}] }].
+   * Each group's items are shared equally by the people of that group and are taken off the total first.
+   * What is left is split by `split` (fixed / % / shares) exactly as before.
+   */
+  function computeCost(cost) {
+    const groups = cost.groups || [];
+    const amount = cost.amount || 0;
+    let groupTotal = 0, groupBad = false;
+    const groupShares = {};
+    groups.forEach((g) => {
+      const t = (g.items || []).reduce((a, i) => a + (i.amount || 0), 0);
+      if (t <= 0) return;
+      groupTotal += t;
+      const ppl = g.people || [];
+      if (!ppl.length) { groupBad = true; return; }
+      const a = allocate(t, ppl.map(() => 1));
+      ppl.forEach((pid, i) => (groupShares[pid] = (groupShares[pid] || 0) + a[i]));
+    });
+    const left = amount - groupTotal;
+    const main = computeMain({ amount: Math.max(0, left), split: cost.split });
+    let status = main.status;
+    if (groupBad) status = 'group';
+    else if (left < 0) status = 'overgroups';
+    else if (groupTotal > 0 && (cost.split || []).length === 0 && left === 0) status = 'ok';
+    const shares = Object.assign({}, main.shares);
+    Object.keys(groupShares).forEach((pid) => (shares[pid] = (shares[pid] || 0) + groupShares[pid]));
+    return Object.assign({}, main, { shares, mainShares: main.shares, groupShares, groupTotal, left, status, ok: status === 'ok' });
   }
 
   /** Per-person totals for an event. Done costs are ignored. Positive net = is owed money. */
