@@ -78,7 +78,7 @@ input,select{font:inherit;color:var(--ink);font-size:16px}
 .srow.off .sname{color:var(--muted)}
 .srow .l1{display:flex;align-items:center;gap:10px}
 .srow .l2{display:flex;align-items:center;gap:10px;margin:8px 0 0 36px}
-.sval{width:110px;padding:8px 10px;border-radius:10px;border:1.5px solid var(--line);background:var(--card);text-align:right;outline:none}
+.sval{width:92px;padding:8px 10px;border-radius:10px;border:1.5px solid var(--line);background:var(--card);text-align:right;outline:none}
 .sval:focus{border-color:var(--brand)}
 .samt{font-weight:650;font-variant-numeric:tabular-nums}
 .sum{background:var(--brand-soft);border-radius:14px;padding:12px 14px;margin-top:10px}
@@ -99,12 +99,16 @@ input,select{font:inherit;color:var(--ink);font-size:16px}
 .banner{background:var(--warn-soft);color:var(--warn);padding:10px 12px;border-radius:12px;font-size:14px;font-weight:600;margin-bottom:10px}
 .install{background:var(--brand-soft);color:var(--brand);padding:12px;border-radius:14px;margin-bottom:10px;display:flex;gap:10px;align-items:center;font-weight:600}
 .arrow{color:var(--muted);margin:0 4px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.chip{background:var(--brand-soft);color:var(--brand);padding:7px 13px;border-radius:999px;font-weight:650;font-size:14px}
+.btnrow{display:flex;gap:10px;margin-top:6px}.btnrow .btn{flex:1}
 svg{display:block}
 </style>
 </head>
 <body>
 <div id="app"></div>
 <script src="logic.js"></script>
+<script src="jspdf.umd.min.js"></script>
 <script>
 'use strict';
 const SC_ = window.SC;
@@ -364,7 +368,12 @@ function peopleTab(ev, c) {
   const add = () => { if (addPerson(ev, inp.value)) { render(); setTimeout(() => { const i = document.querySelector('.content .inp'); i && i.focus(); }, 30); } };
   inp.onkeydown = (e) => { if (e.key === 'Enter') add(); };
   c.append(h('div', { class: 'addrow' }, inp, h('button', { class: 'btn', onclick: add }, 'Add')));
-  if (!ev.people.length) c.append(h('div', { class: 'empty' }, h('div', { class: 'emoji' }, '👥'), 'Add the people sharing costs in this event.'));
+  const known = [];
+  db.events.forEach((o) => { if (o.id !== ev.id) o.people.forEach((p) => { const k = p.name.toLowerCase(); if (!known.some((n) => n.toLowerCase() === k) && !ev.people.some((q) => q.name.toLowerCase() === k)) known.push(p.name); }); });
+  if (known.length) c.append(h('div', { class: 'small', style: 'margin:0 2px 6px' }, 'From your other events – tap to add:'),
+    h('div', { class: 'chips' }, known.map((n) => h('button', { class: 'chip', onclick: () => { addPerson(ev, n); render(); } }, '+ ' + n)),
+      known.length > 1 ? h('button', { class: 'chip', style: 'background:var(--brand);color:var(--brand-ink)', onclick: () => { known.forEach((n) => addPerson(ev, n)); render(); } }, 'Add all') : null));
+  if (!ev.people.length && !known.length) c.append(h('div', { class: 'empty' }, h('div', { class: 'emoji' }, '👥'), 'Add the people sharing costs in this event.'));
   const bal = {}; computeBalances(ev).rows.forEach((r) => (bal[r.id] = r));
   ev.people.forEach((p) => c.append(h('div', { class: 'card row' }, avatar(p.name), h('div', { class: 'grow' }, h('div', { class: 'title' }, p.name),
     h('div', { class: 'small' }, 'Paid ' + fmt(bal[p.id].paid) + ' · share ' + fmt(bal[p.id].share))),
@@ -400,7 +409,7 @@ function costsTab(ev, c) {
       h('button', { class: 'check' + (x.done ? ' on' : ''), 'aria-label': x.done ? 'Mark as not done' : 'Mark as done', onclick: () => { x.done = !x.done; save(); render(); toast(x.done ? 'Marked done – no longer counted' : 'Counted again'); } }, x.done ? icon('check', 16) : null),
       h('button', { class: 'tap grow', onclick: () => push('#/e/' + ev.id + '/costs/' + x.id) },
         h('div', { class: 'title' }, x.name),
-        h('div', { class: 'small' }, pname(ev, x.payer) + ' paid · split ' + x.split.length + ' way' + (x.split.length === 1 ? '' : 's') + (nFix ? ' (' + nFix + ' fixed)' : '')),
+        h('div', { class: 'small' }, pname(ev, x.payer) + ' paid · split ' + x.split.length + ' way' + (x.split.length === 1 ? '' : 's') + (x.split.some((q) => q.type === 'share') ? ' by shares' : '') + (nFix ? ' (' + nFix + ' fixed)' : '')),
         r.ok ? null : h('span', { class: 'pill warn' }, 'Split needs fixing')),
       h('div', { class: 'big' }, fmt(x.amount)));
   };
@@ -410,18 +419,20 @@ function costsTab(ev, c) {
 }
 
 /* ---------- COST FORM ---------- */
+const newEntry = (pid, mode) => ({ pid, type: mode, value: mode === 'share' ? 1 : 0, manual: false, text: mode === 'share' ? '1' : '' });
 function startDraft(ev, cid) {
   const key = ev.id + '/' + cid;
   if (draft && draft.key === key) return true;
   if (cid === 'new') {
     const payer = ev.people.find((p) => p.id === ev.lastPayer) ? ev.lastPayer : (ev.people[0] ? ev.people[0].id : '');
-    draft = { key, id: null, name: '', amountText: '', payer, done: false, split: ev.people.map((p) => ({ pid: p.id, type: 'pct', value: 0, manual: false, text: '' })) };
+    draft = { key, id: null, name: '', amountText: '', payer, done: false, mode: 'pct', split: ev.people.map((p) => newEntry(p.id, 'pct')) };
     rebalancePct(draft.split);
   } else {
     const c = ev.costs.find((x) => x.id === cid);
     if (!c) return false;
     draft = { key, id: c.id, name: c.name, amountText: c.amount ? String(c.amount / 100) : '', payer: c.payer, done: !!c.done, created: c.created,
-      split: c.split.map((s) => ({ pid: s.pid, type: s.type, value: s.value, manual: !!s.manual, text: s.type === 'fix' ? String(s.value / 100) : s.manual ? String(s.value) : '' })) };
+      mode: c.split.some((s) => s.type === 'share') ? 'share' : 'pct',
+      split: c.split.map((s) => ({ pid: s.pid, type: s.type, value: s.value, manual: !!s.manual, text: s.type === 'fix' ? String(s.value / 100) : (s.type === 'share' || s.manual) ? String(s.value) : '' })) };
   }
   return true;
 }
@@ -443,15 +454,17 @@ function renderCostForm(ev, cid) {
   const quick = h('input', { class: 'inp', placeholder: 'Quick add a person', maxlength: 40, enterkeyhint: 'done', onkeydown: (e) => { if (e.key === 'Enter') doQuick(); } });
   const doQuick = () => {
     const p = addPerson(ev, quick.value); if (!p) return;
-    draft.split.push({ pid: p.id, type: 'pct', value: 0, manual: false, text: '' });
-    draft.split.forEach((s) => { if (s.type !== 'fix') s.manual = false; });
+    draft.split.push(newEntry(p.id, draft.mode));
+    draft.split.forEach((s) => { if (s.type === 'pct') s.manual = false; });
     if (!draft.payer) draft.payer = p.id;
     rebalancePct(draft.split); render();
   };
   c.append(h('div', { class: 'card' },
     h('div', { class: 'row', style: 'margin-bottom:8px' }, h('div', { class: 'grow title' }, 'Split between'),
       h('button', { class: 'btn ghost', style: 'padding:8px 12px;font-size:14px', onclick: () => toggleAll(ev, allOn) }, allOn ? 'Unselect all' : 'Select all')),
-    h('div', { class: 'small', style: 'margin-bottom:6px' }, 'Fixed amounts are taken first. Percentages share what is left.'),
+    h('div', { class: 'row', style: 'margin:4px 0 6px' }, h('div', { class: 'grow small' }, 'Share what\'s left (after fixed amounts) by:'),
+      h('div', { class: 'seg' }, h('button', { class: draft.mode === 'pct' ? 'act' : '', onclick: () => setMode(ev, 'pct') }, 'Percent'), h('button', { class: draft.mode === 'share' ? 'act' : '', onclick: () => setMode(ev, 'share') }, 'Shares'))),
+    draft.mode === 'share' ? h('div', { class: 'small', style: 'margin-bottom:6px' }, 'Give 1 share to a normal person, 0.5 to someone paying half, 2 for double, and so on.') : null,
     ev.people.map((p) => splitRow(ev, p)),
     h('div', { class: 'addrow', style: 'margin:12px 0 0' }, quick, h('button', { class: 'btn ghost', onclick: doQuick }, 'Add')),
     h('div', { class: 'sum', id: 'sumbox' }),
@@ -476,37 +489,44 @@ function splitRow(ev, p) {
       h('div', { class: 'grow title sname' }, p.name),
       on ? h('div', { class: 'samt', id: 'amt-' + p.id }, '') : null),
     on ? h('div', { class: 'l2' },
-      h('div', { class: 'seg' }, h('button', { class: s.type === 'pct' ? 'act' : '', onclick: () => setType(ev, p.id, 'pct') }, '%'), h('button', { class: s.type === 'fix' ? 'act' : '', onclick: () => setType(ev, p.id, 'fix') }, 'Fixed')),
+      h('div', { class: 'seg' }, h('button', { class: s.type !== 'fix' ? 'act' : '', onclick: () => setType(ev, p.id, draft.mode) }, draft.mode === 'share' ? 'Shares' : '%'), h('button', { class: s.type === 'fix' ? 'act' : '', onclick: () => setType(ev, p.id, 'fix') }, 'Fixed')),
       h('div', { class: 'grow' }),
-      h('input', { class: 'sval', id: 'in-' + p.id, inputmode: 'decimal', placeholder: s.type === 'fix' ? 'Amount' : '%', value: s.type === 'fix' ? s.text : s.manual ? s.text : fmtPct(s.value), oninput: (e) => onVal(ev, p.id, e.target.value) }),
-      h('span', { class: 'small', style: 'width:14px' }, s.type === 'pct' ? '%' : '')) : null);
+      h('input', { class: 'sval', id: 'in-' + p.id, inputmode: 'decimal', placeholder: s.type === 'fix' ? 'Amount' : s.type === 'share' ? 'Shares' : '%', value: s.type === 'pct' && !s.manual ? fmtPct(s.value) : s.text, oninput: (e) => onVal(ev, p.id, e.target.value) }),
+      h('span', { class: 'small', style: 'min-width:14px' }, s.type === 'pct' ? '%' : s.type === 'share' ? (s.value === 1 ? 'share' : 'shares') : '')) : null);
 }
 function toggleAll(ev, allOn) {
   if (allOn) draft.split = [];
-  else ev.people.forEach((p) => { if (!draft.split.some((s) => s.pid === p.id)) draft.split.push({ pid: p.id, type: 'pct', value: 0, manual: false, text: '' }); });
-  draft.split.forEach((s) => { if (s.type !== 'fix') s.manual = false; });
+  else ev.people.forEach((p) => { if (!draft.split.some((s) => s.pid === p.id)) draft.split.push(newEntry(p.id, draft.mode)); });
+  draft.split.forEach((s) => { if (s.type === 'pct') s.manual = false; });
   rebalancePct(draft.split); render();
 }
 function toggleInclude(ev, pid) {
   if (draft.split.some((s) => s.pid === pid)) draft.split = draft.split.filter((s) => s.pid !== pid);
-  else draft.split.push({ pid, type: 'pct', value: 0, manual: false, text: '' });
-  draft.split.forEach((s) => { if (s.type !== 'fix') s.manual = false; });
+  else draft.split.push(newEntry(pid, draft.mode));
+  draft.split.forEach((s) => { if (s.type === 'pct') s.manual = false; });
   rebalancePct(draft.split); render();
 }
 function setType(ev, pid, type) {
   const s = draft.split.find((x) => x.pid === pid); if (!s || s.type === type) return;
-  s.type = type; s.manual = false; s.text = ''; s.value = 0;
+  s.type = type; s.manual = false; s.text = type === 'share' ? '1' : ''; s.value = type === 'share' ? 1 : 0;
+  rebalancePct(draft.split); render();
+}
+function setMode(ev, mode) {
+  if (draft.mode === mode) return;
+  draft.mode = mode;
+  draft.split.forEach((s) => { if (s.type !== 'fix') { s.type = mode; s.manual = false; s.value = mode === 'share' ? 1 : 0; s.text = mode === 'share' ? '1' : ''; } });
   rebalancePct(draft.split); render();
 }
 function onVal(ev, pid, text) {
   const s = draft.split.find((x) => x.pid === pid); if (!s) return;
   s.text = text;
   if (s.type === 'fix') s.value = parseMoney(text) || 0;
+  else if (s.type === 'share') { const n = parseFloat(String(text).replace(',', '.')); s.value = isFinite(n) && n > 0 ? n : 0; }
   else { const n = parseFloat(String(text).replace(',', '.')); s.value = isFinite(n) && n > 0 ? n : 0; s.manual = true; rebalancePct(draft.split); }
   refresh(ev);
 }
 function resetSplit(ev) {
-  draft.split = ev.people.map((p) => ({ pid: p.id, type: 'pct', value: 0, manual: false, text: '' }));
+  draft.split = ev.people.map((p) => newEntry(p.id, draft.mode));
   rebalancePct(draft.split); render();
 }
 function validateDraft() {
@@ -518,7 +538,8 @@ function validateDraft() {
   else if (r.status === 'empty') msg = 'Select at least one person to share this cost.';
   else if (r.status === 'over') msg = 'Fixed amounts exceed the total by ' + fmt(-r.remaining) + '.';
   else if (r.status === 'pct') msg = 'Percentages add up to ' + fmtPct(r.pctTotal) + '% – they must make 100%.';
-  else if (r.status === 'unallocated') msg = 'Fixed amounts add up to ' + fmt(r.fixedTotal) + ' but the cost is ' + fmt(dc.amount) + '. Make one person a % to share the rest.';
+  else if (r.status === 'shares') msg = 'Enter a share number above 0 for everyone.';
+  else if (r.status === 'unallocated') msg = 'Fixed amounts add up to ' + fmt(r.fixedTotal) + ' but the cost is ' + fmt(dc.amount) + '. Set someone to ' + (draft.mode === 'share' ? 'Shares' : '%') + ' to share the rest.';
   else { ok = true; msg = '✓ Everything adds up'; }
   return { dc, r, msg, ok };
 }
@@ -529,22 +550,24 @@ function refresh(ev) {
   draft.split.forEach((s) => {
     const a = document.getElementById('amt-' + s.pid); if (a) a.textContent = fmt(r.shares[s.pid] || 0);
     const i = document.getElementById('in-' + s.pid);
-    if (i && s.type !== 'fix' && !s.manual && document.activeElement !== i) i.value = fmtPct(s.value);
+    if (i && s.type === 'pct' && !s.manual && document.activeElement !== i) i.value = fmtPct(s.value);
   });
-  const hasFix = draft.split.some((s) => s.type === 'fix'), hasPct = draft.split.some((s) => s.type !== 'fix');
+  const hasFix = draft.split.some((s) => s.type === 'fix'), hasPct = draft.split.some((s) => s.type === 'pct'), hasShare = draft.split.some((s) => s.type === 'share');
   const box = document.getElementById('sumbox');
-  if (box) box.replaceChildren(
+  if (box) box.replaceChildren(...[
     h('div', { class: 'r' }, h('span', {}, 'Total'), h('b', {}, fmt(dc.amount))),
+    h('div', { class: 'r' }, h('span', {}, 'Shared between'), h('b', {}, draft.split.length + (draft.split.length === 1 ? ' person' : ' people'))),
     hasFix ? h('div', { class: 'r' }, h('span', {}, 'Fixed amounts'), h('span', {}, '− ' + fmt(r.fixedTotal))) : null,
-    hasFix && hasPct ? h('div', { class: 'r' }, h('span', {}, 'Left to share by %'), h('b', {}, fmt(Math.max(0, r.remaining)))) : null,
+    hasFix && (hasPct || hasShare) ? h('div', { class: 'r' }, h('span', {}, 'Left to share'), h('b', {}, fmt(Math.max(0, r.remaining)))) : null,
+    hasShare ? h('div', { class: 'r' }, h('span', {}, 'Total shares'), h('span', {}, String(Math.round(r.shareTotal * 100) / 100))) : null,
     hasPct ? h('div', { class: 'r' }, h('span', {}, 'Percentages'), h('span', { class: Math.abs(r.pctTotal - 100) > 0.005 ? 'neg' : '' }, fmtPct(r.pctTotal) + '%')) : null,
-    h('div', { class: 'msg ' + (ok ? 'pos' : 'neg') }, msg));
+    h('div', { class: 'msg ' + (ok ? 'pos' : 'neg') }, msg)].filter(Boolean));
   const sv = document.getElementById('f-save'); if (sv) sv.disabled = !ok;
 }
 function saveCost(ev, leave) {
   const { dc, ok } = validateDraft(); if (!ok) return;
   const obj = { id: draft.id || uid(), name: draft.name.trim() || 'Cost', amount: dc.amount, payer: draft.payer, done: draft.done, created: draft.created || Date.now(),
-    split: draft.split.map((s) => ({ pid: s.pid, type: s.type, value: s.value, manual: s.type === 'fix' ? false : !!s.manual })) };
+    split: draft.split.map((s) => ({ pid: s.pid, type: s.type, value: s.value, manual: s.type === 'pct' ? !!s.manual : false })) };
   const i = ev.costs.findIndex((x) => x.id === obj.id);
   if (i >= 0) ev.costs[i] = obj; else ev.costs.push(obj);
   ev.lastPayer = draft.payer; save(); toast('Cost saved'); leave();
@@ -579,8 +602,8 @@ function distTab(ev, c) {
         h('button', { class: 'btn ghost', onclick: () => { payPrefill = { from: t.from, to: t.to, amount: t.amount }; push('#/e/' + ev.id + '/pay/new'); } }, 'Paid'))));
     }
   }
-  if (rows.some((r) => r.net !== 0))
-    c.append(h('button', { class: 'btn ghost', style: 'width:100%;margin-top:6px', onclick: () => shareSummary(ev, rows, transfers) }, 'Share summary'));
+  c.append(h('div', { class: 'btnrow' }, h('button', { class: 'btn ghost', onclick: () => shareSummary(ev, rows, transfers) }, 'Share text'),
+    h('button', { class: 'btn', onclick: () => exportPdf(ev) }, 'Export PDF')));
 }
 async function shareSummary(ev, rows, transfers) {
   const L = [ev.name + ' – settle up', ''];
@@ -590,6 +613,81 @@ async function shareSummary(ev, rows, transfers) {
   if (isNative) { try { await nativeShare({ title: ev.name, text, dialogTitle: 'Share summary' }); } catch (e) {} return; }
   try { if (navigator.share) { await navigator.share({ text }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
   try { await navigator.clipboard.writeText(text); toast('Summary copied'); } catch (e) { toast('Could not share'); }
+}
+
+/* ---------- PDF summary ---------- */
+function buildSummaryPdf(ev) {
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const b = computeBalances(ev);
+  const rows = b.rows.slice().sort((a, z) => z.net - a.net || a.name.localeCompare(z.name));
+  const transfers = settle(rows);
+  const M = 14, R = 196; let y = 0;
+  const fit = (str, w) => doc.splitTextToSize(String(str), w)[0] || '';
+  const need = (hh) => { if (y + hh > 282) { doc.addPage(); y = 16; } };
+  const font = (size, bold, rgb) => { doc.setFont('helvetica', bold ? 'bold' : 'normal'); doc.setFontSize(size); doc.setTextColor.apply(doc, rgb || [31, 42, 36]); };
+  // title band
+  doc.setFillColor(47, 111, 78); doc.rect(0, 0, 210, 30, 'F');
+  font(20, true, [255, 255, 255]); doc.text(fit(ev.name, 180), M, 14);
+  font(10, false, [225, 238, 230]);
+  const d = new Date(); doc.text('Cost summary  -  ' + d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }), M, 22);
+  y = 40;
+  const active = ev.costs.filter((x) => !x.done), doneC = ev.costs.filter((x) => x.done);
+  font(11, true); doc.text('Total of active costs: ' + fmt(b.activeTotal), M, y);
+  font(10, false, [107, 117, 111]); doc.text(ev.people.length + ' people  -  ' + active.length + (active.length === 1 ? ' cost' : ' costs') + ' counted' + (doneC.length ? '  -  ' + doneC.length + ' marked done' : ''), R, y, { align: 'right' }); y += 4;
+  const h1 = (t) => { need(24); y += 8; font(13, true, [47, 111, 78]); doc.text(t, M, y); y += 2; doc.setDrawColor(47, 111, 78); doc.setLineWidth(0.4); doc.line(M, y, R, y); y += 6; };
+  const head = (cols) => { need(14); doc.setFillColor(237, 242, 238); doc.rect(M, y - 4.5, R - M, 7, 'F'); font(9, true, [80, 92, 85]); cols.forEach((c) => doc.text(c.t, c.x, y, { align: c.a || 'left' })); y += 7; };
+  const line = (cols, rgb, bold) => { need(8); font(10, bold, rgb); cols.forEach((c) => doc.text(c.t, c.x, y, { align: c.a || 'left' })); y += 6; doc.setDrawColor(228, 224, 212); doc.setLineWidth(0.15); doc.line(M, y - 3.8, R, y - 3.8); };
+
+  h1('Who pays whom');
+  if (!transfers.length) { font(10.5, false); doc.text('Everyone is settled. Nobody owes anything.', M, y); y += 6; }
+  else { head([{ t: 'From', x: M + 2 }, { t: 'To', x: 80 }, { t: 'Amount', x: R - 2, a: 'right' }]);
+    transfers.forEach((t) => line([{ t: fit(pname(ev, t.from), 60), x: M + 2 }, { t: fit(pname(ev, t.to), 60), x: 80 }, { t: fmt(t.amount), x: R - 2, a: 'right' }], null, true)); }
+
+  h1('Overall, person by person');
+  head([{ t: 'Person', x: M + 2 }, { t: 'Paid', x: 84, a: 'right' }, { t: 'Own share', x: 108, a: 'right' }, { t: 'Sent', x: 132, a: 'right' }, { t: 'Received', x: 156, a: 'right' }, { t: 'Balance', x: R - 2, a: 'right' }]);
+  rows.forEach((r) => line([{ t: fit(r.name, 55), x: M + 2 }, { t: fmt(r.paid), x: 84, a: 'right' }, { t: fmt(r.share), x: 108, a: 'right' }, { t: fmt(r.sent), x: 132, a: 'right' }, { t: fmt(r.received), x: 156, a: 'right' },
+    { t: r.net > 0 ? '+' + fmt(r.net) : r.net < 0 ? '-' + fmt(-r.net) : '0', x: R - 2, a: 'right' }], r.net > 0 ? [35, 120, 74] : r.net < 0 ? [192, 57, 43] : null, true));
+  font(8.5, false, [107, 117, 111]); doc.text('Balance: + means the person receives money, - means the person pays.', M, y + 1); y += 4;
+
+  h1('Costs and how each was split');
+  if (!active.length) { font(10.5, false); doc.text('No active costs.', M, y); y += 6; }
+  active.slice().sort((a, z) => a.created - z.created).forEach((x) => {
+    const r = computeCost(x);
+    const how = x.split.some((q) => q.type === 'share') ? 'by shares' : x.split.some((q) => q.type === 'pct') ? 'by percent' : 'fixed amounts';
+    const nf = x.split.filter((q) => q.type === 'fix').length;
+    const detail = x.split.map((q) => pname(ev, q.pid) + ' ' + fmt(r.shares[q.pid] || 0)).join('   |   ');
+    const wrapped = doc.splitTextToSize(detail, R - M - 4);
+    need(10 + wrapped.length * 4.5);
+    font(10.5, true); doc.text(fit(x.name, 110), M, y); doc.text(fmt(x.amount), R, y, { align: 'right' }); y += 4.6;
+    font(8.5, false, [107, 117, 111]); doc.text('Paid by ' + pname(ev, x.payer) + '  -  ' + x.split.length + ' people, split ' + how + (nf && how !== 'fixed amounts' ? ' (' + nf + ' fixed)' : ''), M, y); y += 4.6;
+    font(9, false); wrapped.forEach((w) => { doc.text(w, M + 3, y); y += 4.3; });
+    y += 2.5; doc.setDrawColor(228, 224, 212); doc.setLineWidth(0.15); doc.line(M, y - 1.5, R, y - 1.5);
+  });
+
+  if (ev.payments.length) {
+    h1('Payments already made');
+    head([{ t: 'Date', x: M + 2 }, { t: 'From -> To', x: 44 }, { t: 'Note', x: 112 }, { t: 'Amount', x: R - 2, a: 'right' }]);
+    ev.payments.slice().sort((a, z) => (a.date || '').localeCompare(z.date || '')).forEach((q) => line([{ t: q.date || '', x: M + 2 }, { t: fit(pname(ev, q.from) + ' -> ' + pname(ev, q.to), 66), x: 44 }, { t: fit(q.note || '', 50), x: 112 }, { t: fmt(q.amount), x: R - 2, a: 'right' }]));
+  }
+  if (doneC.length) {
+    h1('Marked as done (not counted)');
+    doneC.forEach((x) => line([{ t: fit(x.name, 120), x: M + 2 }, { t: fmt(x.amount), x: R - 2, a: 'right' }], [107, 117, 111]));
+  }
+  const pages = doc.getNumberOfPages();
+  for (let i = 1; i <= pages; i++) { doc.setPage(i); font(8, false, [140, 148, 143]); doc.text('Made with SplitCamp', M, 290); doc.text('Page ' + i + ' of ' + pages, R, 290, { align: 'right' }); }
+  return doc;
+}
+async function exportPdf(ev) {
+  try {
+    const doc = buildSummaryPdf(ev);
+    const name = (ev.name.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'event') + '-summary.pdf';
+    if (isNative) {
+      const data = doc.output('datauristring').split(',')[1];
+      const w = await CAPJS.Plugins.Filesystem.writeFile({ path: name, data, directory: 'CACHE' });
+      await nativeShare({ title: name, url: w.uri, dialogTitle: 'Send the PDF summary' });
+    } else doc.save(name);
+  } catch (e) { if (!/cancel|dismiss/i.test(String(e && e.message))) toast('Could not create the PDF'); console.error(e); }
 }
 
 /* ---------- PAYMENTS ---------- */

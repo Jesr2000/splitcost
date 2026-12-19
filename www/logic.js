@@ -50,34 +50,48 @@
   }
 
   /**
-   * cost: { amount (cents), split: [{pid, type:'pct'|'fix', value}] }
-   * fix value is in cents; pct value is a percentage number (e.g. 33.33).
-   * Fixed amounts are taken first; percentages apply to what remains.
-   * Returns { shares: {pid: cents}, fixedTotal, remaining, pctTotal, status, ok }
-   * status: 'ok' | 'empty' | 'over' (fixed > total) | 'pct' (percent != 100) | 'unallocated' (all fixed but != total)
+   * cost: { amount (cents), split: [{pid, type:'fix'|'pct'|'share', value}] }
+   *  - fix   : exact amount (cents), taken first
+   *  - pct   : percentage of what is left after fixed amounts
+   *  - share : weight (1, 0.5, 2 ...); shares divide whatever is left after fixed amounts and percentages
+   * Returns { shares: {pid: cents}, fixedTotal, remaining, pctTotal, shareTotal, status, ok }
+   * status: 'ok' | 'empty' | 'over' | 'pct' | 'shares' | 'unallocated'
    */
   function computeCost(cost) {
     const amount = cost.amount || 0;
     const split = cost.split || [];
     const fixed = split.filter((s) => s.type === 'fix');
-    const pcts = split.filter((s) => s.type !== 'fix');
+    const pcts = split.filter((s) => s.type === 'pct');
+    const shs = split.filter((s) => s.type === 'share');
     const fixedTotal = fixed.reduce((a, s) => a + (s.value || 0), 0);
     const remaining = amount - fixedTotal;
     const pctTotal = Math.round(pcts.reduce((a, s) => a + (Number(s.value) || 0), 0) * 10000) / 10000;
-    const shares = {};
-    fixed.forEach((s) => (shares[s.pid] = (shares[s.pid] || 0) + (s.value || 0)));
+    const shareTotal = shs.reduce((a, s) => a + Math.max(0, Number(s.value) || 0), 0);
+    const out = {};
+    fixed.forEach((s) => (out[s.pid] = (out[s.pid] || 0) + (s.value || 0)));
 
     let status = 'ok';
     if (split.length === 0) status = 'empty';
     else if (remaining < 0) status = 'over';
-    else if (pcts.length > 0 && Math.abs(pctTotal - 100) > 0.005) status = 'pct';
-    else if (pcts.length === 0 && remaining !== 0) status = 'unallocated';
+    else if (pcts.length > 0 && shs.length === 0 && Math.abs(pctTotal - 100) > 0.005) status = 'pct';
+    else if (pcts.length > 0 && shs.length > 0 && pctTotal > 100.005) status = 'pct';
+    else if (shs.length > 0 && shs.some((s) => !(Number(s.value) > 0))) status = 'shares';
+    else if (pcts.length === 0 && shs.length === 0 && remaining !== 0) status = 'unallocated';
 
-    if (pcts.length > 0 && remaining > 0 && pctTotal > 0) {
-      const a = allocate(remaining, pcts.map((s) => Math.max(0, Number(s.value) || 0)));
-      pcts.forEach((s, i) => (shares[s.pid] = (shares[s.pid] || 0) + a[i]));
+    if (remaining > 0) {
+      let left = remaining;
+      if (pcts.length > 0 && pctTotal > 0) {
+        const pctPart = shs.length > 0 ? Math.round((remaining * Math.min(pctTotal, 100)) / 100) : remaining;
+        const a = allocate(pctPart, pcts.map((s) => Math.max(0, Number(s.value) || 0)));
+        pcts.forEach((s, i) => (out[s.pid] = (out[s.pid] || 0) + a[i]));
+        left = remaining - pctPart;
+      }
+      if (shs.length > 0 && shareTotal > 0 && left > 0) {
+        const a = allocate(left, shs.map((s) => Math.max(0, Number(s.value) || 0)));
+        shs.forEach((s, i) => (out[s.pid] = (out[s.pid] || 0) + a[i]));
+      }
     }
-    return { shares, fixedTotal, remaining, pctTotal, status, ok: status === 'ok' };
+    return { shares: out, fixedTotal, remaining, pctTotal, shareTotal, status, ok: status === 'ok' };
   }
 
   /** Per-person totals for an event. Done costs are ignored. Positive net = is owed money. */
@@ -129,7 +143,7 @@
    * Entries with manual:true keep their value; the others share the rest equally.
    */
   function rebalancePct(split) {
-    const pcts = split.filter((s) => s.type !== 'fix');
+    const pcts = split.filter((s) => s.type === 'pct');
     const manual = pcts.filter((s) => s.manual);
     const auto = pcts.filter((s) => !s.manual);
     if (auto.length === 0) return split;

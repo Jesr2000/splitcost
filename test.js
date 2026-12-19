@@ -110,4 +110,21 @@ T('random fuzz: settle always clears and shares sum to amount', () => {
     assert.ok(t.length <= Math.max(0, n - 1));
   }
 });
+T('shares: 1,1,0.5 on 1000 -> 400,400,200', () => {
+  const r = L.computeCost({ amount: 100000, split: [{ pid: 'a', type: 'share', value: 1 }, { pid: 'b', type: 'share', value: 1 }, { pid: 'c', type: 'share', value: 0.5 }] });
+  assert.ok(r.ok);
+  assert.deepStrictEqual([r.shares.a, r.shares.b, r.shares.c], [40000, 40000, 20000]);
+});
+T('shares after a fixed amount', () => {
+  const r = L.computeCost({ amount: 100000, split: [{ pid: 'x', type: 'fix', value: 30000 }, { pid: 'a', type: 'share', value: 2 }, { pid: 'b', type: 'share', value: 1 }] });
+  assert.ok(r.ok);
+  assert.deepStrictEqual([r.shares.x, r.shares.a, r.shares.b], [30000, 46667, 23333]);
+  assert.strictEqual(Object.values(r.shares).reduce((a, b) => a + b, 0), 100000);
+});
+T('share validation + rebalance ignores shares', () => {
+  assert.strictEqual(L.computeCost({ amount: 100, split: [{ pid: 'a', type: 'share', value: 0 }] }).status, 'shares');
+  const sp = [{ pid: 'a', type: 'share', value: 3 }, { pid: 'b', type: 'pct', value: 0 }];
+  L.rebalancePct(sp);
+  assert.strictEqual(sp[0].value, 3); assert.strictEqual(sp[1].value, 100);
+});
 console.log('ALL PASSED');

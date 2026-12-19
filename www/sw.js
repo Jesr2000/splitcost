@@ -1,6 +1,6 @@
 /* SplitCamp service worker – makes the app work fully offline. */
-const CACHE = 'splitcamp-v1';
-const ASSETS = ['./', './index.html', './logic.js', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
+const CACHE = 'splitcamp-v2';
+const ASSETS = ['./', './index.html', './logic.js', './jspdf.umd.min.js', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
