@@ -116,6 +116,20 @@ input,select{font:inherit;color:var(--ink);font-size:16px}
 @media (max-width:350px){.srow .l2{margin-left:0}.sval{width:76px}}
 .btnrow{display:flex;gap:10px;margin-top:6px}.btnrow .btn{flex:1}
 svg{display:block}
+
+.unit{flex:none;white-space:nowrap;min-width:14px}
+.srow .l2{flex-wrap:wrap;row-gap:6px}
+.addrow{flex-wrap:wrap;row-gap:8px}
+.addrow .inp:first-child{min-width:110px}
+.check{position:relative;border-color:var(--muted)}
+.check::after{content:'';position:absolute;inset:-10px}
+.hbtn{width:44px;height:44px}
+.seg button{min-height:44px}
+.sval{padding:11px 10px;min-height:44px}
+.gitem .icon-btn{width:44px!important;height:44px!important}
+.footer .btn{white-space:nowrap;padding-left:12px;padding-right:12px}
+body:has(.overlay) .toast{bottom:auto;top:16px}
+.footmsg{background:var(--card)!important;color:#d93025!important;font-weight:600}
 </style>
 </head>
 <body>
@@ -192,7 +206,7 @@ function save() {
 // keep several open windows/tabs in sync instead of overwriting each other
 window.addEventListener('storage', (e) => {
   if (e.key !== KEY || !e.newValue) return;
-  try { db = normalizeDb(JSON.parse(e.newValue)); render(); } catch (_) {}
+  try { db = normalizeDb(JSON.parse(e.newValue)); closeOverlays(); render(); } catch (_) {}
 });
 try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
 const getEvent = (id) => db.events.find((e) => e.id === id);
@@ -302,10 +316,10 @@ function openSheet(build) {
     const i = sheet.querySelector('input'); if (i) setTimeout(() => { i.focus(); i.select && i.select(); }, 60);
   });
 }
-const confirmBox = (title, message, ok, danger) => openSheet((s, close) => s.append(
+const confirmBox = (title, message, ok, danger) => openSheet((s, close) => s.append(...[
   h('h3', {}, title), message ? h('p', {}, message) : null,
   h('div', { class: 'acts' }, h('button', { class: 'btn ghost', onclick: () => close(false) }, 'Cancel'),
-    h('button', { class: 'btn' + (danger ? ' danger' : ''), onclick: () => close(true) }, ok || 'OK'))));
+    h('button', { class: 'btn' + (danger ? ' danger' : ''), onclick: () => close(true) }, ok || 'OK'))].filter(Boolean)));
 const promptBox = (title, value, ok, placeholder) => openSheet((s, close) => {
   const submit = () => { const v = inp.value.trim(); if (!v) { toast('Please type a name first'); inp.focus(); return; } close(v); };
   const inp = h('input', { class: 'inp', value: value || '', placeholder: placeholder || '', maxlength: 60, onkeydown: (e) => { if (e.key === 'Enter') submit(); } });
@@ -598,7 +612,13 @@ function startDraft(ev, cid) {
   draft.split = draft.split.filter((q) => ids.has(q.pid));
   draft.groups.forEach((g) => (g.people = g.people.filter((q) => ids.has(q))));
   if (!ids.has(draft.payer)) draft.payer = ev.people[0] ? ev.people[0].id : '';
+  if (draft.id) { const c0 = ev.costs.find((x) => x.id === draft.id); draft.base = c0 ? JSON.stringify(c0) : ''; }
+  draft.snap = dsig();
   return true;
+}
+function dsig() { return JSON.stringify(draft, (k, v) => (k === 'snap' || k === 'base' || k === 'saving' || k === 'checking' ? undefined : v)); }
+async function askLeave(dirty, leave) {
+  if (!dirty || await confirmBox('Discard your changes?', 'What you typed on this screen will be lost.', 'Discard', true)) leave();
 }
 const draftCost = () => ({ id: draft.cid, amount: parseMoney(draft.amountText) || 0, groups: draft.groups.map((g) => ({ people: g.people, items: g.items })), split: draft.split.map((s) => ({ pid: s.pid, type: s.type, value: s.value })) });
 let focusGroup = null;
@@ -607,7 +627,8 @@ function renderCostForm(ev, cid) {
   if (!startDraft(ev, cid)) { replace('#/e/' + ev.id + '/costs'); return; }
   { const ids = new Set(ev.people.map((q) => q.id)); draft.split = draft.split.filter((q) => ids.has(q.pid)); draft.groups.forEach((g) => (g.people = g.people.filter((q) => ids.has(q)))); rebalancePct(draft.split); if (!ids.has(draft.payer)) draft.payer = ev.people[0] ? ev.people[0].id : ''; }
   const leave = () => { draft = null; back('#/e/' + ev.id + '/costs'); };
-  app.append(header(draft.id ? 'Edit cost' : 'Add cost', { back: leave }));
+  const leaveAsk = () => askLeave(draft && dsig() !== draft.snap, leave);
+  app.append(header(draft.id ? 'Edit cost' : 'Add cost', { back: leaveAsk }));
   const c = h('div', { class: 'content noNav' });
   c.append(
     h('label', { class: 'field' }, h('span', {}, 'What was it for?'), h('input', { class: 'inp', id: 'f-name', placeholder: 'e.g. Groceries', value: draft.name, maxlength: 60, oninput: (e) => { draft.name = e.target.value; refresh(ev); } })),
@@ -644,7 +665,7 @@ function renderCostForm(ev, cid) {
       if (await confirmBox('Delete this cost?', 'This cannot be undone.', 'Delete', true)) { if (!draft) return; const did = draft.id; if (mutate(() => { ev.costs = ev.costs.filter((x) => x.id !== did); })) leave(); }
     } }, 'Delete cost'));
 
-  app.append(c, h('div', { class: 'footer' }, h('button', { class: 'btn ghost', onclick: leave }, 'Cancel'), h('button', { class: 'btn', id: 'f-save', onclick: () => saveCost(ev, leave) }, draft.id ? 'Save changes' : 'Save cost'), h('div', { class: 'footmsg', id: 'f-foot' })));
+  app.append(c, h('div', { class: 'footer' }, h('button', { class: 'btn ghost', onclick: leaveAsk }, 'Cancel'), h('button', { class: 'btn', id: 'f-save', onclick: () => saveCost(ev, leave) }, draft.id ? 'Save changes' : 'Save cost'), h('div', { class: 'footmsg', id: 'f-foot' })));
   refresh(ev);
   if (focusGroup !== null) { const i = document.getElementById('gn-' + focusGroup); if (i) i.focus(); focusGroup = null; }
 }
@@ -664,7 +685,7 @@ function groupBox(ev, g, gi) {
     g.items.push({ id: uid(), name: g.nn.trim(), amount: amt }); g.nn = ''; g.na = ''; focusGroup = gi; render();
   };
   const nameIn = h('input', { class: 'inp', id: 'gn-' + gi, placeholder: 'Item name', style: 'flex:1;min-width:0', value: g.nn, maxlength: 50, enterkeyhint: 'next', oninput: (e) => (g.nn = e.target.value), onkeydown: (e) => { if (e.key === 'Enter') { const a = document.getElementById('ga-' + gi); a && a.focus(); } } });
-  const amtIn = h('input', { class: 'inp', id: 'ga-' + gi, inputmode: 'decimal', placeholder: 'Amount', style: 'width:100px;flex:none', value: g.na, enterkeyhint: 'done', oninput: (e) => (g.na = e.target.value), onkeydown: (e) => { if (e.key === 'Enter') addItem(); } });
+  const amtIn = h('input', { class: 'inp', id: 'ga-' + gi, inputmode: 'decimal', placeholder: 'Amount', style: 'width:96px;flex:1 1 96px', value: g.na, enterkeyhint: 'done', oninput: (e) => (g.na = e.target.value), onkeydown: (e) => { if (e.key === 'Enter') addItem(); } });
   return h('div', { class: 'gbox' },
     h('div', { class: 'row' }, h('div', { class: 'grow small', style: 'font-weight:650' }, 'Group ' + (gi + 1) + ' – who is concerned?'),
       h('button', { class: 'icon-btn', 'aria-label': 'Remove group', onclick: () => { draft.groups.splice(gi, 1); render(); } }, icon('trash', 20))),
@@ -685,7 +706,7 @@ function splitRow(ev, p) {
       h('div', { class: 'seg' }, h('button', { class: s.type !== 'fix' ? 'act' : '', onclick: () => setType(ev, p.id, draft.mode) }, draft.mode === 'share' ? 'Shares' : '%'), h('button', { class: s.type === 'fix' ? 'act' : '', onclick: () => setType(ev, p.id, 'fix') }, 'Fixed')),
       h('div', { class: 'grow' }),
       h('input', { class: 'sval', id: 'in-' + p.id, inputmode: 'decimal', placeholder: s.type === 'fix' ? 'Amount' : s.type === 'share' ? 'Shares' : '%', value: s.type === 'pct' && !s.manual ? fmtPct(s.value) : s.text, oninput: (e) => onVal(ev, p.id, e.target.value) }),
-      h('span', { class: 'small', style: 'min-width:14px' }, s.type === 'pct' ? '%' : s.type === 'share' ? (s.value === 1 ? 'share' : 'shares') : '')) : null);
+      h('span', { class: 'small unit' }, s.type === 'pct' ? '%' : s.type === 'share' ? (s.value === 1 ? 'share' : 'shares') : '')) : null);
 }
 function toggleAll(ev, allOn) {
   if (allOn) draft.split = [];
@@ -730,7 +751,8 @@ function validateDraft() {
   const dc = draftCost();
   const r = computeCost(dc);
   let msg = '', ok = false;
-  if (!draft.name.trim()) msg = 'Give the cost a short name (for example Groceries).';
+  if (!draft.split.length && !draft.payer) msg = 'Add a person first (People tab).';
+  else if (!draft.name.trim()) msg = 'Give the cost a short name (for example Groceries).';
   else if (!ev_hasPayer()) msg = 'Choose who paid.';
   else if (draft.amountText.trim() && parseMoney(draft.amountText) === null) msg = 'Can\'t read that amount. Use plain numbers like 1500 or 300+200 (up to 100 billion).';
   else if (dc.amount <= 0) msg = 'Enter an amount above 0.';
@@ -769,7 +791,7 @@ function refresh(ev) {
     r.groupTotal && ok ? h('div', { style: 'margin-top:10px;border-top:1px solid var(--line);padding-top:8px' }, h('div', { class: 'small', style: 'margin-bottom:4px' }, 'Everyone\'s total for this cost'),
       Object.keys(r.shares).filter((pid) => r.shares[pid] > 0).map((pid) => h('div', { class: 'r' }, h('span', {}, pname(ev, pid)), h('b', {}, fmt(r.shares[pid]))))) : null].filter(Boolean));
   const sv = document.getElementById('f-save'); if (sv) sv.disabled = !ok;
-  const ft = document.getElementById('f-foot'); if (ft) { ft.textContent = ok ? '' : msg; ft.style.display = ok ? 'none' : 'block'; }
+  const ft = document.getElementById('f-foot'); if (ft) { const touched = !!(draft.name || draft.amountText); ft.textContent = ok || !touched ? '' : msg; ft.style.display = ok || !touched ? 'none' : 'block'; }
   const hint = document.getElementById('f-hint');
   if (hint) {
     const t = draft.amountText.trim(), v = t ? parseMoney(t) : null;
@@ -777,11 +799,21 @@ function refresh(ev) {
     hint.className = 'small';
   }
 }
-function saveCost(ev, leave) {
-  if (!draft || draft.saving) return;
+async function saveCost(ev, leave) {
+  if (!draft || draft.saving || draft.checking) return;
   const { dc, ok } = validateDraft(); if (!ok) return;
   const ids = new Set(ev.people.map((q) => q.id));
   if (!ids.has(draft.payer)) { toast('Choose who paid.'); return; }
+  if (draft.id) {
+    const cur = ev.costs.find((x) => x.id === draft.id);
+    if (!cur) { toast('This cost was deleted in another window.'); leave(); return; }
+    if (draft.base && JSON.stringify(cur) !== draft.base) {
+      draft.checking = true;
+      const yes = await confirmBox('Changed in another window', 'This cost was changed somewhere else after you opened it. Replace it with what you see here?', 'Replace');
+      if (!draft) return; draft.checking = false;
+      if (!yes) return;
+    }
+  }
   const obj = { id: draft.cid, name: draft.name.trim() || 'Cost', amount: dc.amount, payer: draft.payer, done: draft.done, created: draft.created || Date.now(),
     groups: draft.groups.filter((g) => g.items.length).map((g) => ({ id: g.id, people: g.people.filter((q) => ids.has(q)), items: g.items })),
     split: draft.split.filter((q) => ids.has(q.pid)).map((q) => ({ pid: q.pid, type: q.type, value: q.value, manual: q.type === 'pct' ? !!q.manual : false })) };
@@ -973,8 +1005,11 @@ function renderPayForm(ev, pid) {
     }
   }
   { const okp = new Set(ev.people.map((q) => q.id)); if (!okp.has(payDraft.from)) payDraft.from = ev.people[0].id; if (!okp.has(payDraft.to)) payDraft.to = ev.people[1].id; }
+  const psig = () => JSON.stringify(payDraft, (k, v) => (k === 'snap' || k === 'saving' ? undefined : v));
+  if (payDraft.snap === undefined) payDraft.snap = psig();
   const leave = () => { payDraft = null; back('#/e/' + ev.id + '/pay'); };
-  app.append(header(payDraft.id ? 'Edit payment' : 'Add payment', { back: leave }));
+  const leaveAsk = () => askLeave(payDraft && psig() !== payDraft.snap, leave);
+  app.append(header(payDraft.id ? 'Edit payment' : 'Add payment', { back: leaveAsk }));
   const sel = (id, label, field) => h('label', { class: 'field' }, h('span', {}, label),
     h('select', { class: 'inp', id, onchange: (e) => { payDraft[field] = e.target.value; chk(); } }, ev.people.map((p) => h('option', { value: p.id }, p.name))));
   const msgEl = h('div', { class: 'msg neg' });
@@ -1005,7 +1040,7 @@ function renderPayForm(ev, pid) {
     else if (!amt || amt <= 0) m = 'Enter an amount above 0.';
     msgEl.textContent = m; saveBtn.disabled = !!m;
   }
-  app.append(c, h('div', { class: 'footer' }, h('button', { class: 'btn ghost', onclick: leave }, 'Cancel'), saveBtn));
+  app.append(c, h('div', { class: 'footer' }, h('button', { class: 'btn ghost', onclick: leaveAsk }, 'Cancel'), saveBtn));
   chk();
 }
 

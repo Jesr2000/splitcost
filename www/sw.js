@@ -1,7 +1,7 @@
 /* SplitCamp service worker – makes the app work fully offline.
    All files are cached together under one version name and served from that cache, so the page and
    its scripts always match. Bump CACHE whenever anything in this folder changes. */
-const CACHE = 'splitcamp-v6';
+const CACHE = 'splitcamp-v7';
 const ASSETS = ['./', './index.html', './logic.js', './jspdf.umd.min.js', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 
 self.addEventListener('install', (e) => {

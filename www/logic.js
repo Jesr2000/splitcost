@@ -143,7 +143,10 @@
       let left = remaining;
       if (pcts.length > 0 && pctTotal > 0) {
         const pctPart = shs.length > 0 ? Math.round((remaining * Math.min(pctTotal, 100)) / 100) : remaining;
-        const a = allocate(pctPart, pcts.map((s) => Math.max(0, finite(s.value))), seed);
+        const pw = pcts.map((s) => Math.max(0, finite(s.value)));
+        // default equal splits are stored as 33.3334/33.3333/...: treat those as truly equal so the spare cents rotate fairly
+        const near = Math.max.apply(null, pw) - Math.min.apply(null, pw) <= 0.0002 && pw.every((v) => v > 0);
+        const a = allocate(pctPart, near ? pw.map(() => 1) : pw, seed);
         pcts.forEach((s, i) => (out[s.pid] = (out[s.pid] || 0) + a[i]));
         left = remaining - pctPart;
       }
