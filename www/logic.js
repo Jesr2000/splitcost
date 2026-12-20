@@ -175,7 +175,7 @@
       groupTotal += t;
       const ppl = g.people || [];
       if (!ppl.length) { groupBad = true; return; }
-      const a = allocate(t, ppl.map(() => 1), seed + gi + 1);
+      const a = allocate(t, ppl.map(() => 1), (Math.imul(seed + 1, 2654435761) + Math.imul(gi + 1, 40503)) >>> 0);
       ppl.forEach((pid, i) => (groupShares[pid] = (groupShares[pid] || 0) + a[i]));
     });
     const left = amount - groupTotal;
@@ -247,21 +247,22 @@
 
   function settlePlan(event) {
     const base = computeBalances({ people: event.people, costs: event.costs, payments: [] });
-    const all = computeBalances(event);
-    const cn = Object.create(null), pn = Object.create(null);
+    const cn = Object.create(null);
     base.rows.forEach((r) => (cn[r.id] = r.net));
-    all.rows.forEach((r) => (pn[r.id] = r.net - (cn[r.id] || 0)));
-    const stored = event.plan && Array.isArray(event.plan.items) && event.plan.nets ? event.plan : null;
-    let items = stored
-      ? stored.items.filter((t) => t && t.amount > 0 && t.from !== t.to).map((t) => ({ from: t.from, to: t.to, amount: t.amount, total: Math.max(t.amount, t.total || 0) }))
+    const stored = event.plan && Array.isArray(event.plan.base) && event.plan.nets ? event.plan : null;
+    // 1) the saved plan follows cost changes by small adjustments
+    let baseItems = stored
+      ? stored.base.filter((t) => t && t.amount > 0 && t.from !== t.to).map((t) => ({ from: t.from, to: t.to, amount: t.amount, total: t.amount }))
       : settle(base.rows.slice().sort(BYID)).map((t) => ({ from: t.from, to: t.to, amount: t.amount, total: t.amount }));
-    const prevC = stored ? stored.nets : cn;
-    const prevP = stored ? (stored.pnets || {}) : {};
-    items = adjustItems(items, diff(cn, prevC), 'cost');
-    items = adjustItems(items, diff(pn, prevP), 'pay');
+    baseItems = adjustItems(baseItems, diff(cn, stored ? stored.nets : cn), 'cost').map((t) => ({ from: t.from, to: t.to, amount: t.amount, total: t.amount }));
+    // 2) recorded payments are replayed on top of it one by one, so editing or deleting a payment restores the plan exactly
+    let items = baseItems.map((t) => Object.assign({}, t));
+    const pays = (event.payments || []).filter((p) => p && p.amount > 0 && p.from !== p.to)
+      .sort((x, y) => (x.created || 0) - (y.created || 0) || (String(x.id) < String(y.id) ? -1 : 1));
+    pays.forEach((p) => { const d = Object.create(null); d[p.from] = p.amount; d[p.to] = -p.amount; items = adjustItems(items, d, 'pay'); });
     const open = items.map((t) => ({ from: t.from, to: t.to, amount: t.amount }));
     const shown = items.map((t) => ({ from: t.from, to: t.to, amount: t.amount, total: t.total, paid: Math.max(0, t.total - t.amount) }));
-    return { items: shown, extra: [], open, changed: false, planData: { nets: cn, pnets: pn, items: items.map((t) => ({ from: t.from, to: t.to, amount: t.amount, total: t.total })) } };
+    return { items: shown, extra: [], open, changed: false, planData: { nets: cn, base: baseItems.map((t) => ({ from: t.from, to: t.to, amount: t.amount })) } };
   }
 
   function diff(now, prev) {
@@ -296,6 +297,7 @@
       Object.keys(old).concat(Object.keys(m)).filter((k, i, ar) => ar.indexOf(k) === i).forEach((k) => { const u = old[k] || 0, v = m[k] || 0; if ((u > 0) !== (v > 0)) pairs++; dist += Math.abs(u - v); });
       return [pairs, dist];
     };
+    if (kind === 'pay') return adjusted;
     const sf = score(fresh), sa = score(adjusted);
     return sf[0] < sa[0] || (sf[0] === sa[0] && sf[1] < sa[1]) ? fresh : adjusted;
   }

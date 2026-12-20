@@ -130,6 +130,10 @@ svg{display:block}
 .footer .btn{white-space:nowrap;padding-left:12px;padding-right:12px}
 body:has(.overlay) .toast{bottom:auto;top:16px}
 .footmsg{background:var(--card)!important;color:#d93025!important;font-weight:600}
+
+.addrow .inp:first-child{flex:1 1 100%}
+button:not(.check):not(.chip){min-height:44px}
+@media (prefers-color-scheme:dark){.footmsg{color:#ff9e94!important}}
 </style>
 </head>
 <body>
@@ -153,19 +157,18 @@ const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
 /* Make any loaded / imported data safe: right shapes, safe ids, finite numbers. */
 function cleanPlan(pl, people) {
   try {
-    if (!isObj(pl) || !isObj(pl.nets) || !Array.isArray(pl.items)) return undefined;
+    if (!isObj(pl) || !isObj(pl.nets) || !Array.isArray(pl.base)) return undefined;
     const ids = new Set(people.map((q) => q.id));
     const CAP = 1e13, ok = (v) => Number.isFinite(v) && Math.abs(v) <= CAP;
-    const items = pl.items.filter(isObj).map((t) => ({ from: String(t.from), to: String(t.to), amount: Math.round(Number(t.amount)), total: Math.round(Number(t.total) || Number(t.amount)) }));
-    if (items.some((t) => !ids.has(t.from) || !ids.has(t.to) || !(t.amount > 0) || !ok(t.amount) || !ok(t.total) || t.from === t.to)) return undefined;
-    const nets = {}, pnets = {};
+    const base = pl.base.filter(isObj).map((t) => ({ from: String(t.from), to: String(t.to), amount: Math.round(Number(t.amount)) }));
+    if (base.some((t) => !ids.has(t.from) || !ids.has(t.to) || !(t.amount > 0) || !ok(t.amount) || t.from === t.to)) return undefined;
+    const nets = {};
     Object.keys(pl.nets).forEach((k) => { const v = Math.round(Number(pl.nets[k])); if (ids.has(k) && ok(v)) nets[k] = v; });
-    if (isObj(pl.pnets)) Object.keys(pl.pnets).forEach((k) => { const v = Math.round(Number(pl.pnets[k])); if (ids.has(k) && ok(v)) pnets[k] = v; });
     // the transfers must exactly settle the saved balances, otherwise the plan is rebuilt
     const chk = {};
-    items.forEach((t) => { chk[t.to] = (chk[t.to] || 0) + t.amount; chk[t.from] = (chk[t.from] || 0) - t.amount; });
-    for (const id of ids) if ((chk[id] || 0) !== (nets[id] || 0) + (pnets[id] || 0)) return undefined;
-    return { nets, pnets, items };
+    base.forEach((t) => { chk[t.to] = (chk[t.to] || 0) + t.amount; chk[t.from] = (chk[t.from] || 0) - t.amount; });
+    for (const id of ids) if ((chk[id] || 0) !== (nets[id] || 0)) return undefined;
+    return { nets, base };
   } catch (_) { return undefined; }
 }
 function normalizeDb(raw) {
@@ -195,7 +198,7 @@ function normalizeDb(raw) {
     });
     const payments = arr(e.payments).filter(isObj).map((q) => ({ id: safeId(q.id), from: ref(q.from), to: ref(q.to), amount: cents(q.amount), note: str(q.note, 80, ''),
       date: typeof q.date === 'string' ? q.date.slice(0, 10) : '', created: num(q.created, Date.now()) }));
-    out.events.push({ id, name: str(e.name, 60, 'Event') || 'Event', created: num(e.created, Date.now()), people, costs, payments, lastPayer: e.lastPayer ? ref(e.lastPayer) : null, plan: cleanPlan(e.plan, people) });
+    out.events.push({ id, name: str(e.name, 60, 'Event') || 'Event', created: num(e.created, Date.now()), people, costs, payments, lastPayer: e.lastPayer ? ref(e.lastPayer) : null, plan: cleanPlan(e.plan, people), planSeen: !!e.planSeen });
   });
   return out;
 }
@@ -246,6 +249,7 @@ if (isNative && CAPJS.Plugins && CAPJS.Plugins.App) {
   // Android back button: close a dialog, else go back a screen, else leave the app
   CAPJS.Plugins.App.addListener('backButton', () => {
     if (openOverlays.length) { closeOverlays(); return; }
+    if (isDirty()) { askDiscard().then((y) => { if (y) { draft = null; payDraft = null; if (history.state && history.state.app) history.back(); else replace('#/'); } }); return; }
     if (history.state && history.state.app) history.back();
     else if (parseRoute().name !== 'home') replace('#/');
     else CAPJS.Plugins.App.exitApp();
@@ -317,7 +321,7 @@ const pname = (ev, id) => { const p = ev.people.find((x) => x.id === id); return
 let toastEl = null, toastT = 0;
 function toast(msg, ms) {
   if (toastEl) toastEl.remove();
-  toastEl = h('div', { class: 'toast' }, msg);
+  toastEl = h('div', { class: 'toast', role: 'status', 'aria-live': 'polite' }, msg);
   document.body.append(toastEl);
   clearTimeout(toastT); toastT = setTimeout(() => toastEl && toastEl.remove(), ms || 2600);
 }
@@ -326,32 +330,47 @@ function toast(msg, ms) {
 function openSheet(build) {
   return new Promise((resolve) => {
     const close = (v) => { const k = openOverlays.indexOf(close); if (k >= 0) openOverlays.splice(k, 1); ov.remove(); resolve(v); };
-    const sheet = h('div', { class: 'sheet' });
-    const ov = h('div', { class: 'overlay', onclick: (e) => { if (e.target === ov) close(undefined); } }, sheet);
-    build(sheet, close);
-    document.body.append(ov); openOverlays.push(close);
-    const i = sheet.querySelector('input'); if (i) setTimeout(() => { i.focus(); i.select && i.select(); }, 60);
+    const opener = document.activeElement;
+    const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', tabindex: '-1' });
+    const ov = h('div', { class: 'overlay', onclick: (e) => { if (e.target === ov) close(undefined); }, onkeydown: (e) => {
+      if (e.key === 'Escape') { e.stopPropagation(); close(undefined); return; }
+      if (e.key !== 'Tab') return;
+      const f = Array.from(sheet.querySelectorAll('button,input,select,textarea,[tabindex]:not([tabindex="-1"])')).filter((x) => !x.disabled);
+      if (!f.length) return;
+      const first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === sheet)) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    } }, sheet);
+    const closeWas = close;
+    build(sheet, (v) => { closeWas(v); if (opener && opener.isConnected && opener.focus) try { opener.focus(); } catch (_) {} });
+    const hd = sheet.querySelector('h3'); if (hd) { hd.id = 'dlg' + Date.now(); sheet.setAttribute('aria-labelledby', hd.id); }
+    document.body.append(ov); openOverlays.push(closeWas);
+    const i = sheet.querySelector('input');
+    setTimeout(() => { if (i) { i.focus(); i.select && i.select(); } else { const b = sheet.querySelector('button'); (b || sheet).focus(); } }, 60);
   });
 }
 const confirmBox = (title, message, ok, danger) => openSheet((s, close) => s.append(...[
   h('h3', {}, title), message ? h('p', {}, message) : null,
   h('div', { class: 'acts' }, h('button', { class: 'btn ghost', onclick: () => close(false) }, 'Cancel'),
     h('button', { class: 'btn' + (danger ? ' danger' : ''), onclick: () => close(true) }, ok || 'OK'))].filter(Boolean)));
+let lastDone = 0;
 const infoBox = (title, message) => openSheet((s, close) => s.append(h('h3', {}, title), h('p', {}, message), h('div', { class: 'acts' }, h('button', { class: 'btn', onclick: () => close(true) }, 'OK'))));
-const planKey = (ev) => JSON.stringify(settlePlan(ev).planData.items.map((t) => t.from + '>' + t.to + ':' + t.amount).sort());
+const planKey = (ev) => JSON.stringify(settlePlan(ev).open.map((t) => t.from + '>' + t.to + ':' + t.amount).sort());
 // remember the plan so later cost changes only adjust it instead of rebuilding it
 function commitPlan(ev) {
+  // until somebody has looked at or shared a plan there is nothing to keep stable, so it is simply worked out fresh each time
+  if (!ev.planSeen) { if (ev.plan) { delete ev.plan; save(); } return; }
   const pd = settlePlan(ev).planData;
   if (!ev.plan || JSON.stringify(ev.plan) !== JSON.stringify(pd)) { ev.plan = pd; save(); }
 }
 // tell the user when a change to the costs also changes the settle-up amounts
 function noteRecalc(before, ev) {
   const after = planKey(ev); commitPlan(ev);
-  if (before !== '[]' && before !== after) setTimeout(() => infoBox('Settle-up amounts adjusted', 'The costs changed, so some amounts in Settle up were adjusted. Existing transfers were kept and only changed where needed.'), 250);
+  if (ev.planSeen && before !== '[]' && before !== after) setTimeout(() => infoBox('Settle-up amounts adjusted', 'The costs changed, so some amounts in Settle up were adjusted. Existing transfers were kept and only changed where needed.'), 250);
 }
 const promptBox = (title, value, ok, placeholder) => openSheet((s, close) => {
   const submit = () => { const v = inp.value.trim(); if (!v) { toast('Please type a name first'); inp.focus(); return; } close(v); };
-  const inp = h('input', { class: 'inp', value: value || '', placeholder: placeholder || '', maxlength: 60, onkeydown: (e) => { if (e.key === 'Enter') submit(); } });
+  const inp = h('input', { class: 'inp', value: value || '', placeholder: placeholder || '', 'aria-label': title, maxlength: 60, onkeydown: (e) => { if (e.key === 'Enter') submit(); } });
   s.append(h('h3', {}, title), inp, h('div', { class: 'acts' }, h('button', { class: 'btn ghost', onclick: () => close(undefined) }, 'Cancel'),
     h('button', { class: 'btn', onclick: submit }, ok || 'Save')));
 });
@@ -368,13 +387,31 @@ function push(hash) { history.pushState({ app: 1 }, '', hash); render(); }
 function replace(hash) { history.replaceState(history.state, '', hash); render(); }
 function back(fallback) { if (history.state && history.state.app) history.back(); else replace(fallback); }
 let restoreNext = false;
-window.addEventListener('popstate', () => { closeOverlays(); restoreNext = true; render(); });
+window.addEventListener('popstate', () => {
+  if (guardBusy) { guardBusy = false; render(); return; }
+  if (isDirty() && !isFormRoute()) {
+    // leaving a half-filled form with the phone's back: put the form back and ask first
+    guardBusy = true; history.forward();
+    if (!discardAsk) setTimeout(async () => { if (await askDiscard()) { draft = null; payDraft = null; history.back(); } }, 60);
+    return;
+  }
+  closeOverlays(); restoreNext = true; render();
+});
 
 /* ---------- view state ---------- */
 let distSub = 'overall';
 let draft = null;      // cost form
 let payDraft = null;   // payment form
 let payPrefill = null;
+const pdsig = () => JSON.stringify(payDraft, (k, v) => (k === 'snap' || k === 'saving' || k === 'base' ? undefined : v));
+const isDirty = () => !!((draft && draft.snap !== undefined && dsig() !== draft.snap) || (payDraft && payDraft.snap !== undefined && pdsig() !== payDraft.snap));
+const isFormRoute = () => { const r = parseRoute(); return r.name === 'event' && (r.tab === 'costs' || r.tab === 'pay') && !!r.sub; };
+let guardBusy = false, discardAsk = null;
+// one 'Discard your changes?' question at a time, however many times back is pressed
+function askDiscard() {
+  if (!discardAsk) discardAsk = confirmBox('Discard your changes?', 'What you typed on this screen will be lost.', 'Discard', true).then((y) => { discardAsk = null; return y; });
+  return discardAsk;
+}
 let deferredInstall = null;
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredInstall = e; if (parseRoute().name === 'home') render(); });
 const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
@@ -497,7 +534,7 @@ async function homeMenu() {
   if (a === 'damaged') { try { exportText('splitcamp-damaged-data.txt', localStorage.getItem(damaged[damaged.length - 1]) || '', 'text/plain'); } catch (_) { toast('Could not read the copy'); } }
   if (a === 'undo') {
     if (!(await confirmBox('Undo the last import?', 'Your data goes back to how it was just before you imported.', 'Undo'))) return;
-    try { db = normalizeDb(JSON.parse(localStorage.getItem(KEY + '.before-import'))); if (save()) { localStorage.removeItem(KEY + '.before-import'); render(); toast('Import undone'); } } catch (_) { toast('Could not undo'); }
+    const prevDb = db; try { db = normalizeDb(JSON.parse(localStorage.getItem(KEY + '.before-import'))); if (save()) { localStorage.removeItem(KEY + '.before-import'); render(); toast('Import undone'); } else db = prevDb; } catch (_) { db = prevDb; toast('Could not undo'); }
   }
   if (a === 'import') {
     const inp = h('input', { type: 'file', accept: '*/*', style: 'display:none' });
@@ -510,10 +547,11 @@ async function homeMenu() {
         const repl = data.events.filter((e) => getEvent(e.id)), fresh = data.events.length - repl.length;
         const msg = fresh + ' new event' + (fresh === 1 ? '' : 's') + (repl.length ? '. ' + repl.length + ' event' + (repl.length === 1 ? '' : 's') + ' on this phone will be replaced by the version in the file (' + repl.slice(0, 4).map((e) => e.name).join(', ') + (repl.length > 4 ? ', …' : '') + ')' : '') + '. A copy of your current data is kept so you can undo.';
         if (!(await confirmBox('Import ' + data.events.length + ' event' + (data.events.length === 1 ? '' : 's') + '?', msg, 'Import'))) return;
+        const oldUndo = (() => { try { return localStorage.getItem(KEY + '.before-import'); } catch (_) { return null; } })();
         try { localStorage.setItem(KEY + '.before-import', JSON.stringify(db)); } catch (_) { toast('Not enough storage to keep an undo copy – export a backup first.', 6000); return; }
         const before = db.events.slice();
         data.events.forEach((e) => { const i = db.events.findIndex((x) => x.id === e.id); if (i >= 0) db.events[i] = e; else db.events.push(e); });
-        if (save()) { render(); toast('Backup imported'); } else db.events = before;
+        if (save()) { render(); toast('Backup imported'); } else { db.events = before; try { if (oldUndo === null) localStorage.removeItem(KEY + '.before-import'); else localStorage.setItem(KEY + '.before-import', oldUndo); } catch (_) {} }
       } catch (e) { toast('That file is not a SplitCamp backup'); }
     };
     document.body.append(inp); inp.click(); setTimeout(() => inp.remove(), 60000);
@@ -531,7 +569,7 @@ function renderEvent(ev, tab) {
   if (tab === 'costs') costsTab(ev, c);
   if (tab === 'dist') distTab(ev, c);
   if (tab === 'pay') payTab(ev, c);
-  const T = (id, label, ic) => h('button', { class: tab === id ? 'act' : '', onclick: () => replace('#/e/' + ev.id + '/' + id) }, icon(ic), label);
+  const T = (id, label, ic) => h('button', { class: tab === id ? 'act' : '', 'aria-current': tab === id ? 'page' : null, onclick: () => replace('#/e/' + ev.id + '/' + id) }, icon(ic), label);
   app.append(h('div', { class: 'nav' }, T('people', 'People', 'people'), T('costs', 'Costs', 'cost'), T('dist', 'Distribution', 'dist'), T('pay', 'Payments', 'pay')));
 }
 
@@ -543,7 +581,7 @@ function addPerson(ev, name) {
   const p = { id: uid(), name }; ev.people.push(p); if (!save()) { ev.people.pop(); return null; } return p;
 }
 function peopleTab(ev, c) {
-  const inp = h('input', { class: 'inp', placeholder: 'Add a person', maxlength: 40, enterkeyhint: 'done' });
+  const inp = h('input', { class: 'inp', placeholder: 'Add a person', 'aria-label': 'Name of the person to add', maxlength: 40, enterkeyhint: 'done' });
   const add = () => { if (addPerson(ev, inp.value)) { render(); setTimeout(() => { const i = document.querySelector('.content .inp'); i && i.focus(); }, 30); } };
   inp.onkeydown = (e) => { if (e.key === 'Enter') add(); };
   c.append(h('div', { class: 'addrow' }, inp, h('button', { class: 'btn', onclick: add }, 'Add')));
@@ -569,6 +607,7 @@ async function removePerson(ev, p) {
   const msg = inSplit.length ? 'They are in ' + inSplit.length + ' cost' + (inSplit.length > 1 ? 's' : '') + '. Their share goes back to the others: percentages become equal again if they no longer add up to 100%, and items that only concerned them go back into the shared rest. A cost that still can\'t add up is marked "Split needs fixing" and left out of the totals until you fix it.' : '';
   if (!(await confirmBox('Remove ' + p.name + '?', msg, 'Remove', true))) return;
   const before = JSON.stringify(inSplit.map((x) => computeCost(x).shares));
+  commitPlan(ev); const pk0 = planKey(ev);
   if (!mutate(() => {
     inSplit.forEach((x) => {
       x.split = x.split.filter((s) => s.pid !== p.id);
@@ -579,7 +618,7 @@ async function removePerson(ev, p) {
     });
     ev.people = ev.people.filter((x) => x.id !== p.id);
   })) return;
-  commitPlan(ev);
+  noteRecalc(pk0, ev);
   render();
   const broken = inSplit.filter((x) => !computeCost(x).ok).length;
   if (broken) toast(broken + (broken === 1 ? ' cost needs' : ' costs need') + ' fixing in the Costs tab', 5000);
@@ -600,7 +639,7 @@ function costsTab(ev, c) {
     const r = computeCost(x);
     const nFix = x.split.filter((s) => s.type === 'fix').length;
     return h('div', { class: 'card row' + (x.done ? ' done' : ''), style: 'padding:12px 12px' },
-      h('button', { class: 'check' + (x.done ? ' on' : ''), 'aria-label': x.done ? 'Mark as not done' : 'Mark as done', onclick: () => { commitPlan(ev); const pk = planKey(ev); x.done = !x.done; if (!save()) { x.done = !x.done; return; } render(); noteRecalc(pk, ev); toast(x.done ? 'Marked done – no longer counted' : 'Counted again'); } }, x.done ? icon('check', 16) : null),
+      h('button', { class: 'check' + (x.done ? ' on' : ''), 'aria-label': x.done ? 'Mark as not done' : 'Mark as done', onclick: () => { if (Date.now() - lastDone < 700) return; lastDone = Date.now(); commitPlan(ev); const pk = planKey(ev); x.done = !x.done; if (!save()) { x.done = !x.done; return; } render(); noteRecalc(pk, ev); toast(x.done ? 'Marked done – no longer counted' : 'Counted again'); } }, x.done ? icon('check', 16) : null),
       h('button', { class: 'tap grow', onclick: () => push('#/e/' + ev.id + '/costs/' + x.id) },
         h('div', { class: 'title' }, x.name),
         h('div', { class: 'small' }, costSummary(ev, x)),
@@ -668,7 +707,7 @@ function renderCostForm(ev, cid) {
   c.querySelector('#f-payer').value = draft.payer;
 
   const allOn = ev.people.length > 0 && draft.split.length === ev.people.length;
-  const quick = h('input', { class: 'inp', placeholder: 'Quick add a person', maxlength: 40, enterkeyhint: 'done', onkeydown: (e) => { if (e.key === 'Enter') doQuick(); } });
+  const quick = h('input', { class: 'inp', placeholder: 'Quick add a person', 'aria-label': 'Quick add a person', maxlength: 40, enterkeyhint: 'done', onkeydown: (e) => { if (e.key === 'Enter') doQuick(); } });
   const doQuick = () => {
     const p = addPerson(ev, quick.value); if (!p) return;
     draft.split.push(newEntry(p.id, draft.mode));
@@ -695,7 +734,7 @@ function renderCostForm(ev, cid) {
       if (await confirmBox('Delete this cost?', 'This cannot be undone.', 'Delete', true)) { if (!draft) return; const did = draft.id; commitPlan(ev); const pk = planKey(ev); if (mutate(() => { ev.costs = ev.costs.filter((x) => x.id !== did); })) { leave(); noteRecalc(pk, ev); } }
     } }, 'Delete cost'));
 
-  app.append(c, h('div', { class: 'footer' }, h('button', { class: 'btn ghost', onclick: leaveAsk }, 'Cancel'), h('button', { class: 'btn', id: 'f-save', onclick: () => saveCost(ev, leave) }, draft.id ? 'Save changes' : 'Save cost'), h('div', { class: 'footmsg', id: 'f-foot' })));
+  app.append(c, h('div', { class: 'footer' }, h('button', { class: 'btn ghost', onclick: leaveAsk }, 'Cancel'), h('button', { class: 'btn', id: 'f-save', onclick: () => saveCost(ev, leave) }, draft.id ? 'Save changes' : 'Save cost'), h('div', { class: 'footmsg', id: 'f-foot', role: 'alert' })));
   refresh(ev);
   if (focusGroup !== null) { const i = document.getElementById('gn-' + focusGroup); if (i) i.focus(); focusGroup = null; }
 }
@@ -714,7 +753,7 @@ function groupBox(ev, g, gi) {
     if (!amt || amt <= 0) { toast(g.na.trim() && amt === null ? 'Can\'t read that amount' : 'Enter the item amount'); return; }
     g.items.push({ id: uid(), name: g.nn.trim(), amount: amt }); g.nn = ''; g.na = ''; focusGroup = gi; render();
   };
-  const nameIn = h('input', { class: 'inp', id: 'gn-' + gi, placeholder: 'Item name', style: 'flex:1;min-width:0', value: g.nn, maxlength: 50, enterkeyhint: 'next', oninput: (e) => (g.nn = e.target.value), onkeydown: (e) => { if (e.key === 'Enter') { const a = document.getElementById('ga-' + gi); a && a.focus(); } } });
+  const nameIn = h('input', { class: 'inp', id: 'gn-' + gi, placeholder: 'Item name', style: 'flex:1 1 100%;min-width:0', value: g.nn, maxlength: 50, enterkeyhint: 'next', oninput: (e) => (g.nn = e.target.value), onkeydown: (e) => { if (e.key === 'Enter') { const a = document.getElementById('ga-' + gi); a && a.focus(); } } });
   const amtIn = h('input', { class: 'inp', id: 'ga-' + gi, inputmode: 'decimal', placeholder: 'Amount', style: 'width:96px;flex:1 1 96px', value: g.na, enterkeyhint: 'done', oninput: (e) => (g.na = e.target.value), onkeydown: (e) => { if (e.key === 'Enter') addItem(); } });
   return h('div', { class: 'gbox' },
     h('div', { class: 'row' }, h('div', { class: 'grow small', style: 'font-weight:650' }, 'Group ' + (gi + 1) + ' – who is concerned?'),
@@ -735,7 +774,7 @@ function splitRow(ev, p) {
     on ? h('div', { class: 'l2' },
       h('div', { class: 'seg' }, h('button', { class: s.type !== 'fix' ? 'act' : '', onclick: () => setType(ev, p.id, draft.mode) }, draft.mode === 'share' ? 'Shares' : '%'), h('button', { class: s.type === 'fix' ? 'act' : '', onclick: () => setType(ev, p.id, 'fix') }, 'Fixed')),
       h('div', { class: 'grow' }),
-      h('input', { class: 'sval', id: 'in-' + p.id, inputmode: 'decimal', placeholder: s.type === 'fix' ? 'Amount' : s.type === 'share' ? 'Shares' : '%', value: s.type === 'pct' && !s.manual ? fmtPct(s.value) : s.text, oninput: (e) => onVal(ev, p.id, e.target.value) }),
+      h('input', { class: 'sval', id: 'in-' + p.id, 'aria-label': p.name + (s.type === 'fix' ? ' – fixed amount' : s.type === 'share' ? ' – shares' : ' – percent'), inputmode: 'decimal', placeholder: s.type === 'fix' ? 'Amount' : s.type === 'share' ? 'Shares' : '%', value: s.type === 'pct' && !s.manual ? fmtPct(s.value) : s.text, oninput: (e) => onVal(ev, p.id, e.target.value) }),
       h('span', { class: 'small unit' }, s.type === 'pct' ? '%' : s.type === 'share' ? (s.value === 1 ? 'share' : 'shares') : '')) : null);
 }
 function toggleAll(ev, allOn) {
@@ -862,13 +901,14 @@ async function saveCost(ev, leave) {
 function distTab(ev, c) {
   const b = computeBalances(ev);
   const bad = b.ignored;
-  c.append(h('div', { class: 'seg segwide' }, h('button', { class: distSub === 'overall' ? 'act' : '', onclick: () => { distSub = 'overall'; render(); } }, 'Overall'),
+  c.append(h('div', { class: 'seg segwide' }, h('button', { class: distSub === 'overall' ? 'act' : '', 'aria-pressed': String(distSub === 'overall'), onclick: () => { distSub = 'overall'; render(); } }, 'Overall'),
     h('button', { class: distSub === 'settle' ? 'act' : '', onclick: () => { distSub = 'settle'; render(); } }, 'Settle up')));
   if (bad) c.append(h('div', { class: 'banner' }, bad + (bad > 1 ? ' costs are' : ' cost is') + ' not counted because the split doesn\'t add up – fix ' + (bad > 1 ? 'them' : 'it') + ' in the Costs tab.'));
   if (!ev.people.length || !ev.costs.some((x) => !x.done) && !ev.payments.length) {
     c.append(h('div', { class: 'empty' }, h('div', { class: 'emoji' }, '⚖️'), ev.people.length ? 'Nothing to distribute yet. Add costs and they will appear here live.' : 'Add people and costs to see the distribution.')); return;
   }
   const rows = b.rows.slice().sort((a, z) => z.net - a.net || a.name.localeCompare(z.name));
+  if (distSub === 'settle' && !ev.planSeen) { ev.planSeen = true; save(); }
   if (!ev.plan && ev.costs.length) commitPlan(ev);
   const plan = settlePlan(ev);
   const transfers = plan.open;
@@ -884,15 +924,21 @@ function distTab(ev, c) {
     const card = (t) => h('div', { class: 'card row' }, avatar(pname(ev, t.from)),
       h('div', { class: 'grow' }, h('div', { class: 'title wrap' }, pname(ev, t.from) + ' → ' + pname(ev, t.to)), h('div', { class: 'big' }, fmt(t.amount)),
         t.paid ? h('div', { class: 'small' }, 'Already paid ' + fmt(t.paid) + ' of ' + fmt(t.total)) : null),
-      h('button', { class: 'btn ghost', onclick: () => { payPrefill = { from: t.from, to: t.to, amount: t.amount }; push('#/e/' + ev.id + '/pay/new'); } }, 'Paid'));
+      h('button', { class: 'btn ghost', 'aria-label': 'Record that ' + pname(ev, t.from) + ' paid ' + pname(ev, t.to), onclick: () => { payPrefill = { from: t.from, to: t.to, amount: t.amount }; push('#/e/' + ev.id + '/pay/new'); } }, 'Paid'));
     if (!transfers.length) c.append(h('div', { class: 'empty' }, h('div', { class: 'emoji' }, '🎉'), h('div', { class: 'title', style: 'font-size:18px;white-space:normal' }, 'Everyone is settled'), 'Nobody owes anything right now.'));
     else c.append(h('div', { class: 'small', style: 'margin:0 4px 10px' }, transfers.length + ' payment' + (transfers.length > 1 ? 's' : '') + ' left to settle everything. The plan stays the same as you record payments; tap “Paid” once a transfer is done.'));
     plan.items.forEach((it) => c.append(card(it)));
+    const fresh = settlePlan({ people: ev.people, costs: ev.costs, payments: ev.payments });
+    if (fresh.open.length < transfers.length) c.append(h('button', { class: 'btn ghost', style: 'width:100%;margin:6px 0 10px', onclick: async () => {
+      if (!await confirmBox('Recalculate the plan?', 'The plan has more payments than needed (' + transfers.length + ' instead of ' + fresh.open.length + '). Recalculating may change who pays whom, so only do it before you share a new plan.', 'Recalculate')) return;
+      const keep = ev.plan; if (!mutate(() => { delete ev.plan; })) return; commitPlan(ev); toast('Plan recalculated'); render();
+    } }, 'Recalculate plan (' + fresh.open.length + ' payments instead of ' + transfers.length + ')'));
   }
   c.append(h('div', { class: 'btnrow' }, h('button', { class: 'btn ghost', onclick: () => shareSummary(ev, rows, transfers) }, 'Share text'),
     h('button', { class: 'btn', onclick: () => exportPdf(ev) }, 'Export PDF')));
 }
 async function shareSummary(ev, rows, transfers) {
+  if (!ev.planSeen) { ev.planSeen = true; save(); }
   if (ev.costs.length) commitPlan(ev);
   const L = [ev.name + ' – settle up', ''];
   if (!transfers.length) L.push('Everyone is settled ✓');
@@ -906,6 +952,7 @@ async function shareSummary(ev, rows, transfers) {
 
 /* ---------- PDF summary ---------- */
 function buildSummaryPdf(ev) {
+  if (!ev.planSeen) { ev.planSeen = true; save(); }
   if (ev.costs.length) commitPlan(ev);
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
@@ -1042,8 +1089,8 @@ function renderPayForm(ev, pid) {
     }
   }
   { const okp = new Set(ev.people.map((q) => q.id)); if (!okp.has(payDraft.from)) payDraft.from = ev.people[0].id; if (!okp.has(payDraft.to)) payDraft.to = ev.people[1].id; }
-  const psig = () => JSON.stringify(payDraft, (k, v) => (k === 'snap' || k === 'saving' ? undefined : v));
-  if (payDraft.snap === undefined) payDraft.snap = psig();
+  const psig = pdsig;
+  if (payDraft.snap === undefined) { payDraft.snap = psig(); if (payDraft.id) { const p0 = ev.payments.find((x) => x.id === payDraft.id); payDraft.base = p0 ? JSON.stringify(p0) : ''; } }
   const leave = () => { payDraft = null; back('#/e/' + ev.id + '/pay'); };
   const leaveAsk = () => askLeave(payDraft && psig() !== payDraft.snap, leave);
   app.append(header(payDraft.id ? 'Edit payment' : 'Add payment', { back: leaveAsk }));
@@ -1058,11 +1105,20 @@ function renderPayForm(ev, pid) {
   c.querySelector('#p-from').value = payDraft.from; c.querySelector('#p-to').value = payDraft.to;
   if (payDraft.id) c.append(h('button', { class: 'btn danger', style: 'width:100%;margin-top:14px', onclick: async () => {
     if (await confirmBox('Delete this payment?', 'The distribution will count that money as unpaid again.', 'Delete', true)) { if (!payDraft) return; const did = payDraft.id; if (mutate(() => { ev.payments = ev.payments.filter((x) => x.id !== did); })) { commitPlan(ev); leave(); } } } }, 'Delete payment'));
-  const saveBtn = h('button', { class: 'btn', onclick: () => {
-    if (!payDraft || payDraft.saving) return;
+  const saveBtn = h('button', { class: 'btn', onclick: async () => {
+    if (!payDraft || payDraft.saving || payDraft.checking) return;
     const amt = parseMoney(payDraft.amountText);
     const ids = new Set(ev.people.map((q) => q.id));
     if (!amt || amt <= 0 || payDraft.from === payDraft.to || !ids.has(payDraft.from) || !ids.has(payDraft.to)) return;
+    if (payDraft.id) {
+      const cur = ev.payments.find((x) => x.id === payDraft.id);
+      if (!cur) { toast('This payment was deleted in another window.'); leave(); return; }
+      if (payDraft.base && JSON.stringify(cur) !== payDraft.base) {
+        payDraft.checking = true;
+        const yes = await confirmBox('Changed in another window', 'This payment was changed somewhere else after you opened it. Replace it with what you see here?', 'Replace');
+        if (!payDraft) return; payDraft.checking = false; if (!yes) return;
+      }
+    }
     const obj = { id: payDraft.id || uid(), from: payDraft.from, to: payDraft.to, amount: amt, note: payDraft.note.trim(), date: payDraft.date || today(), created: payDraft.created || Date.now() };
     payDraft.saving = true;
     const i = ev.payments.findIndex((x) => x.id === obj.id); const old = i >= 0 ? ev.payments[i] : null;
