@@ -236,6 +236,91 @@
     return out;
   }
 
+
+  /**
+   * The settle-up plan is saved with the event (event.plan) so that it stays put.
+   * - plan.nets / plan.pnets: everyone's balance from the costs only / from recorded payments only, when the plan was last saved
+   * - plan.items: the transfers still to be made, each with the `total` it started at
+   * Later changes are applied on top as small adjustments: a cost change moves the totals, a payment only reduces what is left.
+   */
+  const BYID = (a, z) => z.net - a.net || (String(a.id) < String(z.id) ? -1 : String(a.id) > String(z.id) ? 1 : 0);
+
+  function settlePlan(event) {
+    const base = computeBalances({ people: event.people, costs: event.costs, payments: [] });
+    const all = computeBalances(event);
+    const cn = Object.create(null), pn = Object.create(null);
+    base.rows.forEach((r) => (cn[r.id] = r.net));
+    all.rows.forEach((r) => (pn[r.id] = r.net - (cn[r.id] || 0)));
+    const stored = event.plan && Array.isArray(event.plan.items) && event.plan.nets ? event.plan : null;
+    let items = stored
+      ? stored.items.filter((t) => t && t.amount > 0 && t.from !== t.to).map((t) => ({ from: t.from, to: t.to, amount: t.amount, total: Math.max(t.amount, t.total || 0) }))
+      : settle(base.rows.slice().sort(BYID)).map((t) => ({ from: t.from, to: t.to, amount: t.amount, total: t.amount }));
+    const prevC = stored ? stored.nets : cn;
+    const prevP = stored ? (stored.pnets || {}) : {};
+    items = adjustItems(items, diff(cn, prevC), 'cost');
+    items = adjustItems(items, diff(pn, prevP), 'pay');
+    const open = items.map((t) => ({ from: t.from, to: t.to, amount: t.amount }));
+    const shown = items.map((t) => ({ from: t.from, to: t.to, amount: t.amount, total: t.total, paid: Math.max(0, t.total - t.amount) }));
+    return { items: shown, extra: [], open, changed: false, planData: { nets: cn, pnets: pn, items: items.map((t) => ({ from: t.from, to: t.to, amount: t.amount, total: t.total })) } };
+  }
+
+  function diff(now, prev) {
+    const d = Object.create(null);
+    Object.keys(now).forEach((k) => (d[k] = (now[k] || 0) - (prev[k] || 0)));
+    Object.keys(prev).forEach((k) => { if (!(k in d)) d[k] = -(prev[k] || 0); });
+    return d;
+  }
+
+  /** Apply a change in balances (d) to the transfers. kind 'cost' changes the totals too; kind 'pay' only changes what is left. */
+  function adjustItems(items, d0, kind) {
+    const d = Object.assign(Object.create(null), d0);
+    if (!Object.keys(d).some((k) => d[k] !== 0)) return items;
+    const valid = items.map((t) => Object.assign({}, t));
+    // 1) change existing transfers where both people moved the right way
+    valid.forEach((t) => {
+      const a = d[t.from] || 0, b = d[t.to] || 0;
+      if (a < 0 && b > 0) { const x = Math.min(-a, b); t.amount += x; if (kind === 'cost' || t.amount > t.total) t.total = kind === 'cost' ? t.total + x : t.amount; d[t.from] += x; d[t.to] -= x; }
+      else if (a > 0 && b < 0) { const x = Math.min(a, -b, t.amount); t.amount -= x; if (kind === 'cost') t.total = Math.max(t.amount, t.total - x); d[t.from] -= x; d[t.to] += x; }
+    });
+    // 2) what is left over is settled between the people concerned
+    const rest = Object.keys(d).map((id) => ({ id, net: d[id] })).filter((r) => r.net !== 0).sort(BYID);
+    const adjusted = simplifyItems(valid.concat(settle(rest).map((t) => ({ from: t.from, to: t.to, amount: t.amount, total: t.amount }))));
+    // also try a plain re-plan of the same balances; keep whichever stays closest to the old transfers
+    const net = Object.create(null);
+    valid.forEach((t) => { net[t.to] = (net[t.to] || 0) + t.amount; net[t.from] = (net[t.from] || 0) - t.amount; });
+    Object.keys(d).forEach((k) => (net[k] = (net[k] || 0) + d[k]));
+    const fresh = settle(Object.keys(net).map((id) => ({ id, net: net[id] })).filter((r) => r.net !== 0).sort(BYID)).map((t) => ({ from: t.from, to: t.to, amount: t.amount, total: t.amount }));
+    const sig = (x) => { const m = Object.create(null); x.forEach((t) => (m[t.from + '>' + t.to] = (m[t.from + '>' + t.to] || 0) + t.amount)); return m; };
+    const old = sig(items), score = (x) => {
+      const m = sig(x); let pairs = 0, dist = 0;
+      Object.keys(old).concat(Object.keys(m)).filter((k, i, ar) => ar.indexOf(k) === i).forEach((k) => { const u = old[k] || 0, v = m[k] || 0; if ((u > 0) !== (v > 0)) pairs++; dist += Math.abs(u - v); });
+      return [pairs, dist];
+    };
+    const sf = score(fresh), sa = score(adjusted);
+    return sf[0] < sa[0] || (sf[0] === sa[0] && sf[1] < sa[1]) ? fresh : adjusted;
+  }
+
+  /** Merge duplicate pairs and remove "pass-through" people (X→M and M→Y become X→Y). Everyone's net stays the same. */
+  function simplifyItems(list) {
+    let edges = list.filter((t) => t.amount > 0).map((t) => ({ from: t.from, to: t.to, amount: t.amount, total: Math.max(t.amount, t.total || 0) }));
+    for (let guard = 0; guard < 10000; guard++) {
+      const m = Object.create(null);
+      edges.forEach((e) => { const k = e.from + '\u0000' + e.to; if (m[k]) { m[k].amount += e.amount; m[k].total += e.total; } else m[k] = { from: e.from, to: e.to, amount: e.amount, total: e.total }; });
+      edges = Object.keys(m).map((k) => m[k]);
+      const nodes = Object.create(null);
+      edges.forEach((e) => { (nodes[e.from] = nodes[e.from] || { in: [], out: [] }).out.push(e); (nodes[e.to] = nodes[e.to] || { in: [], out: [] }).in.push(e); });
+      const mid = Object.keys(nodes).sort().find((id) => nodes[id].in.length && nodes[id].out.length);
+      if (mid === undefined) break;
+      const inn = nodes[mid].in[0], out = nodes[mid].out[0];
+      const x = Math.min(inn.amount, out.amount);
+      inn.amount -= x; out.amount -= x;
+      inn.total = Math.max(inn.amount, inn.total - x); out.total = Math.max(out.amount, out.total - x);
+      if (inn.from !== out.to) edges.push({ from: inn.from, to: out.to, amount: x, total: x });
+      edges = edges.filter((e) => e.amount > 0);
+    }
+    return edges.sort((p, q) => q.amount - p.amount || (p.from + p.to < q.from + q.to ? -1 : 1));
+  }
+
   /**
    * Re-balance percentage entries of a draft split so they total 100.
    * Entries with manual:true keep their value; the others share the rest equally.
@@ -252,7 +337,7 @@
     return split;
   }
 
-  const api = { MAX_UNITS, toCents, fromCents, parseMoney, allocate, computeCost, computeBalances, settle, rebalancePct, hashSeed };
+  const api = { MAX_UNITS, toCents, fromCents, parseMoney, allocate, computeCost, computeBalances, settle, settlePlan, rebalancePct, hashSeed };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SC = api;
 })(typeof self !== 'undefined' ? self : this);

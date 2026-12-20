@@ -210,4 +210,64 @@ T('spaces only as thousands separators', () => {
   assert.strictEqual(L.parseMoney('1 2 3'), null);
   assert.strictEqual(L.parseMoney('12 34'), null);
 });
+T('plan: payments tick off transfers, rename and payments never reshuffle', () => {
+  let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  for (let n = 0; n < 3000; n++) {
+    const np = 2 + Math.floor(rnd() * 5), people = []; for (let i = 0; i < np; i++) people.push({ id: 'p' + i, name: 'P' + i });
+    const costs = []; for (let i = 0, k = 1 + Math.floor(rnd() * 4); i < k; i++) costs.push({ id: 'c' + i, amount: 100 + Math.floor(rnd() * 100000), payer: 'p' + Math.floor(rnd() * np), split: people.map((p) => ({ pid: p.id, type: 'share', value: 1 })) });
+    const ev = { people, costs, payments: [] };
+    ev.plan = L.settlePlan(ev).planData;
+    const first = L.settlePlan(ev).items.map((x) => [x.from, x.to, x.amount]);
+    // pay exactly on-plan, partially, then check others untouched
+    const paidIdx = new Set();
+    first.forEach((it, i) => { if (rnd() < 0.7) { paidIdx.add(i); const amt = Math.max(1, Math.floor(it[2] * (rnd() < 0.5 ? 1 : rnd()))); ev.payments.push({ id: 'x' + i, from: it[0], to: it[1], amount: amt, created: i }); ev.plan = L.settlePlan(ev).planData;
+      const now = L.settlePlan(ev).items; first.forEach((o, k) => { if (k === i || (paidIdx.has(k) && k < i)) return; const m = now.find((q) => q.from === o[0] && q.to === o[1]); assert.ok(m, 'other transfer disappeared'); }); } });
+    const plan = L.settlePlan(ev);
+    assert.ok(plan.open.every((o) => o.amount > 0 && o.from !== o.to));
+    const done = { people, costs, payments: ev.payments.concat(plan.open.map((o, i) => ({ id: 'o' + i, from: o.from, to: o.to, amount: o.amount, created: 999 + i }))) };
+    L.computeBalances(done).rows.forEach((r) => assert.strictEqual(r.net, 0));
+  }
+});
+T('plan: rename, 1-cent edit and rerouted payments stay clean', () => {
+  const P = (ids) => ids.map((i) => ({ id: i, name: i }));
+  const eq = (ids) => ids.map((i) => ({ pid: i, type: 'share', value: 1 }));
+  let ev = { people: P(['u', 'v', 'x', 'y']), costs: [{ id: 'c1', amount: 5000, payer: 'u', split: eq(['u', 'v', 'x', 'y']) }, { id: 'c2', amount: 5000, payer: 'v', split: eq(['u', 'v', 'x', 'y']) }], payments: [] };
+  const before = JSON.stringify(L.settlePlan(ev).items);
+  ev.people.forEach((p, i) => (p.name = 'Z' + (9 - i)));
+  assert.strictEqual(JSON.stringify(L.settlePlan(ev).items), before);
+  // pay everything, then a 1-cent cost change: only a tiny transfer remains
+  ev = { people: P(['a', 'b', 'c', 'd']), costs: [{ id: 'c1', amount: 5000, payer: 'a', split: eq(['a', 'b', 'c', 'd']) }, { id: 'c2', amount: 5000, payer: 'b', split: eq(['a', 'b', 'c', 'd']) }], payments: [] };
+  ev.plan = L.settlePlan(ev).planData;
+  L.settlePlan(ev).items.forEach((it, i) => { ev.payments.push({ id: 'p' + i, from: it.from, to: it.to, amount: it.amount, created: i }); ev.plan = L.settlePlan(ev).planData; });
+  assert.strictEqual(L.settlePlan(ev).open.length, 0);
+  ev.costs[0].amount = 5001;
+  assert.strictEqual(L.settlePlan(ev).open.reduce((s, t) => s + t.amount, 0), 1);
+  // payment routed via a third person cancels out
+  ev = { people: P(['a', 'b', 'c']), costs: [{ id: 'k', amount: 10000, payer: 'b', split: eq(['a', 'b']) }], payments: [{ id: '1', from: 'a', to: 'c', amount: 5000, created: 1 }, { id: '2', from: 'c', to: 'b', amount: 5000, created: 2 }] };
+  assert.strictEqual(L.settlePlan(ev).open.length, 0);
+  // paying a different person than planned collapses into one transfer
+  ev = { people: P(['a', 'b', 'c']), costs: [{ id: 'k', amount: 9000, payer: 'b', split: eq(['a', 'b', 'c']) }], payments: [{ id: '1', from: 'a', to: 'c', amount: 3000, created: 1 }] };
+  const q = L.settlePlan(ev).open; assert.strictEqual(q.length, 1); assert.deepStrictEqual([q[0].from, q[0].to, q[0].amount], ['c', 'b', 6000]);
+});
+T('plan: cost edits only adjust the saved plan; always settles everyone', () => {
+  let seed = 3; const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  for (let n = 0; n < 3000; n++) {
+    const np = 3 + Math.floor(rnd() * 4), people = []; for (let i = 0; i < np; i++) people.push({ id: 'p' + i, name: 'P' + i });
+    const mk = (i) => ({ id: 'c' + i, amount: 500 + Math.floor(rnd() * 100000), payer: 'p' + Math.floor(rnd() * np), split: people.map((p) => ({ pid: p.id, type: 'share', value: 1 + Math.floor(rnd() * 2) })) });
+    const ev = { people, costs: [mk(0), mk(1), mk(2)], payments: [] };
+    for (let step = 0; step < 6; step++) {
+      ev.plan = L.settlePlan(ev).planData;
+      const r = rnd();
+      if (r < 0.4) ev.costs[Math.floor(rnd() * ev.costs.length)].amount += Math.floor((rnd() - 0.3) * 8000) + 600;
+      else if (r < 0.6) ev.costs.push(mk(10 + step));
+      else if (r < 0.7 && ev.costs.length > 1) ev.costs.pop();
+      else { const a = Math.floor(rnd() * np); let b = Math.floor(rnd() * np); if (a === b) b = (b + 1) % np; ev.payments.push({ id: 'y' + step, from: 'p' + a, to: 'p' + b, amount: 1 + Math.floor(rnd() * 20000), created: step }); }
+      const plan = L.settlePlan(ev);
+      assert.ok(plan.open.every((o) => Number.isInteger(o.amount) && o.amount > 0 && o.from !== o.to));
+      const out = new Set(plan.open.map((o) => o.from)); assert.ok(!plan.open.some((o) => out.has(o.to)));
+      const done = { people, costs: ev.costs, payments: ev.payments.concat(plan.open.map((o, i) => ({ id: 'o' + i, from: o.from, to: o.to, amount: o.amount, created: 999 + i }))) };
+      L.computeBalances(done).rows.forEach((x) => assert.strictEqual(x.net, 0));
+    }
+  }
+});
 console.log('ALL PASSED');
